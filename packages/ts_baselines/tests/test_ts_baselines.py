@@ -429,13 +429,13 @@ def test_tsb_longdouble_alpha_bounds_checked_before_float_conversion():
             TSB(ld_below_zero, 0.1)
         assert error.value.code == "invalid_option"
 
-    # Values strictly inside [0, 1] still convert normally (including tiny positive -> 0.0).
+    # The smallest positive longdouble may still be representable in float64.
     ld_tiny_pos = np.nextafter(np.longdouble(0), np.longdouble(1))
     spec_tiny = TSB(ld_tiny_pos, np.longdouble(-0.0))
-    assert spec_tiny.alpha_d == 0.0 and not np.signbit(spec_tiny.alpha_d)
+    assert spec_tiny.alpha_d == float(ld_tiny_pos) and not np.signbit(spec_tiny.alpha_d)
     assert spec_tiny.alpha_p == 0.0 and not np.signbit(spec_tiny.alpha_p)
     # Normal huge positive/negative longdouble outside [0, 1].
-    for bad in (np.longdouble("1e400"), np.longdouble("-1e400")):
+    for bad in (np.finfo(np.longdouble).max, -np.finfo(np.longdouble).max):
         with pytest.raises(ValueError) as error:
             TSB(bad, 0.1)
         assert error.value.code == "invalid_option"
@@ -567,8 +567,10 @@ def test_forecast_batch_validation_and_atomic_localization():
             assert error.value.code == "invalid_data"
             assert error.value.context == {"row": 1, "column": 1}
 
-    # longdouble overflow cast to float64 inf is rejected.
-    ld_arr = np.array([[np.longdouble(1.0), np.longdouble("1e400")]], dtype=np.longdouble)
+    # Test conversion overflow if the exponent range is wider, otherwise use infinity.
+    info = np.finfo(np.longdouble)
+    large = info.max if info.maxexp > np.finfo(np.float64).maxexp else np.inf
+    ld_arr = np.array([[1.0, large]], dtype=np.longdouble)
     with pytest.raises(ValueError, match="finite") as error:
         forecast_batch(ld_arr, Naive(), 1)
     assert error.value.context == {"row": 0, "column": 1}
