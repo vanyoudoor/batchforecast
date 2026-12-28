@@ -223,9 +223,9 @@ B reports `cutoff_mismatch`. Only A appears in the forecast, so you don’t mix 
 
 </details>
 
-### 4. Corrected one product’s sales? Use the session cache to recompute just that product
+### 4. Corrected one product’s sales history? Do you have to rerun every forecast?
 
-The session caches successful results from the previous update in memory. Send the full table each time. Unchanged series skip model fitting and forecasting. Start a new session if you change the models or the required cutoff.
+No. Resubmit the full table in the same session. BatchForecast detects which products changed and recomputes only those forecasts. It reuses the last successful results for unchanged products from the previous update. Start a new session if you change the models or the required cutoff.
 
 <details>
 <summary>Revise B and reuse A’s forecast without tracking changed rows</summary>
