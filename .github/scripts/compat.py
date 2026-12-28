@@ -14,6 +14,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 WORK = Path(os.environ["RUNNER_TEMP"]) / "compat"
 DIST = WORK / "dist"
+INTEL_MAC = sys.platform == "darwin" and platform.machine() == "x86_64"
 BASE = ("series_plan", "ts_baselines", "ts_calibration", "ts_eval")
 NATIVE = ("ets", "arima")
 REV = "9df21dc8b4b576a7aa5c0094daa8d7e8b8be60f0"  # Eigen 3.4.1
@@ -72,7 +73,10 @@ def build():
     eigen()
     for project in (*BASE, "ts_ets", "ts_arima", None):
         source = ROOT / "packages" / project if project else ROOT
-        run(sys.executable, "-m", "build", "--outdir", DIST, source)
+        if INTEL_MAC:
+            run("uv", "build", "--python", sys.executable, "--out-dir", DIST, source)
+        else:
+            run(sys.executable, "-m", "build", "--outdir", DIST, source)
     wheels = sorted(DIST.glob("*.whl"))
     assert len(wheels) == len(list(DIST.glob("*.tar.gz"))) == 7
     for wheel in wheels:
@@ -98,20 +102,44 @@ def check_default_blas(python):
 def test(extras):
     name = "-".join(extras) or "base"
     directory = WORK / name
-    venv.create(directory, with_pip=True)
+    venv.create(directory, with_pip=not INTEL_MAC)
     python = directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     wheels = [w for w in sorted(DIST.glob("*.whl"))
               if not any(w.name.startswith(f"batchforecast_{m}-") for m in set(NATIVE) - set(extras))]
     assert len(wheels) == 5 + len(extras)
-    pip = [python, "-I", "-m", "pip"]
-    run(*pip, "install", "--only-binary=:all:", *wheels, "pytest==9.2.0")
-    run(*pip, "check")
+    if INTEL_MAC:
+        # Use the same pinned versions, but the OpenBLAS wheels, not Accelerate.
+        if "arima" in extras:
+            math = WORK / "math"
+            if not math.exists():
+                run(sys.executable, "-m", "pip", "download", "--only-binary=:all:",
+                    "--no-deps", "--platform", "macosx_10_15_x86_64", "--dest", math,
+                    "numpy==2.5.5", "scipy==1.18.1")
+            selected = list(math.glob("*.whl"))
+            assert len(selected) == 2
+            print("Intel Mac OpenBLAS:", [w.name for w in selected], flush=True)
+            wheels.extend(selected)
+        run("uv", "pip", "install", "--only-binary", ":all:", "--python", python,
+            *wheels, "pytest==9.2.0")
+        run("uv", "pip", "check", "--python", python)
+    else:
+        pip = [python, "-I", "-m", "pip"]
+        run(*pip, "install", "--only-binary=:all:", *wheels, "pytest==9.2.0")
+        run(*pip, "check")
     run(python, "-I", "-c", """
 import importlib.util, pathlib, sys, batchforecast
 assert pathlib.Path(batchforecast.__file__).is_relative_to(sys.prefix)
 for model in ('ets', 'arima'):
     assert bool(importlib.util.find_spec('batchforecast_' + model)) == (model in sys.argv[1:])
 """, *extras)
+    if INTEL_MAC and "arima" in extras:
+        # Match the Intel Mac OpenBLAS reference even on newer CPUs.
+        run(python, "-I", "-c", """
+from numpy._core._multiarray_umath import __cpu_features__ as features
+assert features["SSE42"], "Intel Mac reference requires SSE4.2"
+""")
+        os.environ["OPENBLAS_CORETYPE"] = "Nehalem"
+        print("Intel Mac static ARIMA regression: OPENBLAS_CORETYPE=Nehalem", flush=True)
     if sys.platform in ("linux", "win32") and "arima" in extras:
         if len(extras) == 2:
             check_default_blas(python)

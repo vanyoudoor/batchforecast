@@ -72,3 +72,9 @@ CI checks both of the following:
 
 The default-dispatch check supplements the fixed expectations; it does not
 overwrite them. Neither path adjusts the 1e-6 absolute tolerance.
+
+On Intel Macs the macOS 14 Accelerate wheels gave different results on
+identical inputs, even within one process. The Intel Mac fixture instead
+comes from the independent probe with the macOS 10.x OpenBLAS wheels.
+Intel Mac static ARIMA jobs use the Nehalem OpenBLAS kernel on SSE4.2 hosts.
+Do not apply this to Apple Silicon or to production processes globally.
