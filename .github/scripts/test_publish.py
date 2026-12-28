@@ -1,4 +1,4 @@
-"""Offline regression tests for the 0.5.0 release gates."""
+"""Offline regression tests for the 0.5.1 release gates."""
 
 from pathlib import Path
 import tempfile
@@ -8,10 +8,14 @@ from unittest.mock import patch
 import publish as p
 
 
-def project(key):
-    entries = [{"filename": filename, "digests": {"sha256": digest}, "yanked": False}
-               for filename, digest in p.files()[key].items()]
-    return {"releases": {p.VERSION: entries}}
+def project(key, *, include_current=True):
+    releases = {p.PREVIOUS: [{"filename": "prev", "digests": {"sha256": "1" * 64}, "yanked": False}]}
+    if include_current:
+        releases[p.VERSION] = [
+            {"filename": filename, "digests": {"sha256": digest}, "yanked": False}
+            for filename, digest in p.files()[key].items()
+        ]
+    return {"releases": releases}
 
 
 class ReleaseTests(unittest.TestCase):
@@ -21,11 +25,13 @@ class ReleaseTests(unittest.TestCase):
 
     def test_conflicts(self):
         expected = p.files()["main"]
-        with patch.object(p, "pypi", return_value=None):
+        with patch.object(p, "pypi", return_value=project("main", include_current=False)):
             self.assertFalse(p.exists("main", expected))
         with patch.object(p, "pypi", return_value=project("main")):
             self.assertTrue(p.exists("main", expected))
-        for change in ["missing", "different", "yanked", "occupied"]:
+        with patch.object(p, "pypi", return_value=None), self.assertRaises(RuntimeError):
+            p.exists("main", expected)
+        for change in ["missing", "different", "yanked", "no_previous"]:
             response = project("main")
             entries = response["releases"][p.VERSION]
             if change == "missing":
@@ -35,7 +41,7 @@ class ReleaseTests(unittest.TestCase):
             elif change == "yanked":
                 entries[0]["yanked"] = True
             else:
-                response["releases"].clear()
+                response["releases"].pop(p.PREVIOUS)
             with patch.object(p, "pypi", return_value=response), self.assertRaises(RuntimeError):
                 p.exists("main", expected)
 
@@ -61,7 +67,7 @@ class ReleaseTests(unittest.TestCase):
     def test_main_requires_every_module(self):
         with patch.object(p.time, "sleep"), patch.object(p, "pypi", side_effect=project):
             p.require_published(p.ALL[:-1], p.files())
-        with patch.object(p.time, "sleep"), patch.object(p, "pypi", return_value=None):
+        with patch.object(p.time, "sleep"), patch.object(p, "pypi", side_effect=lambda k: project(k, include_current=False)):
             with self.assertRaises(RuntimeError):
                 p.require_published(p.ALL[:-1], p.files())
 

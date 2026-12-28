@@ -14,13 +14,14 @@ import urllib.request
 
 REPO = "vanyoudoor/batchforecast"
 OWNER_ID = 90190491
-VERSION = "0.5.0"
+VERSION = "0.5.1"
+PREVIOUS = "0.5.0"
 TAG = "v" + VERSION
-COMMIT = "3c4a2e88a5db27bdd50907858b0b5db96b26b461"
-RELEASE_ID = 501323302
+COMMIT = "152b1d9057b28d8a7b1eb1620fc06aac3e224ef6"
+RELEASE_ID = 501408092
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / ".github/releases" / (VERSION + ".sha256")
-DIGEST = "1c59f5be459e13235ada64d0b31a98299dac3b631524498d93943eafdd4e9a9e"
+DIGEST = "8a34c27dd9305966d438341ae7218a6fccb06b5414cde7607f5497cb83de276a"
 BATCHES = {
     "foundations": ("series-plan", "baselines"),
     "metrics": ("calibration", "eval"),
@@ -62,7 +63,9 @@ def api(path):
 
 
 def check_release():
-    require(api("/git/ref/tags/" + TAG)["object"]["sha"] == COMMIT, "Tag moved")
+    ref = api("/git/ref/tags/" + TAG)["object"]
+    sha = api("/git/tags/" + ref["sha"])["object"]["sha"] if ref.get("type") == "tag" else ref["sha"]
+    require(sha == COMMIT, "Tag moved")
     release = api("/releases/tags/" + TAG)
     require(release["id"] == RELEASE_ID and release["tag_name"] == TAG
             and not release["prerelease"] and not release["draft"], "Unexpected release")
@@ -119,12 +122,14 @@ def pypi(key):
 
 def exists(key, expected):
     project = pypi(key)
-    if project is None:
+    require(project is not None and PREVIOUS in project["releases"],
+            f"{name(key)}: expected existing PyPI project with {PREVIOUS}; review manually")
+    if VERSION not in project["releases"]:
         return False
-    entries = project["releases"].get(VERSION, [])
+    entries = project["releases"][VERSION]
     require(len(entries) == len(expected) and not any(e["yanked"] for e in entries)
             and {e["filename"]: e["digests"]["sha256"] for e in entries} == expected,
-            f"{name(key)}: occupied name, partial upload, yanked file or digest conflict; review manually")
+            f"{name(key)}: partial upload, yanked file or digest conflict for {VERSION}; review manually")
     print(f"{name(key)} {VERSION}: existing files match manifest")
     return True
 
