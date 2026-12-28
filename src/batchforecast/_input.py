@@ -211,12 +211,22 @@ def _validate_unique_id(series: pd.Series) -> np.ndarray:
     )
 
 
+def _is_all_string_object(series: pd.Series) -> bool:
+    """Return True for a non-empty object column whose entries are all strings (pandas 2.x default)."""
+    if series.dtype != object or len(series) == 0:
+        return False
+    raw = series.to_numpy(dtype=object, copy=False)
+    return all(isinstance(val, str) for val in raw)
+
+
 def _validate_y(series: pd.Series) -> np.ndarray:
     dtype = series.dtype
     if isinstance(dtype, pd.CategoricalDtype):
         raise InvalidDataError("y cannot be categorical", field="y")
     if isinstance(dtype, pd.BooleanDtype) or pd.api.types.is_bool_dtype(dtype):
         raise InvalidDataError("y cannot be boolean", field="y")
+    if _is_all_string_object(series):
+        raise InvalidDataError("unsupported y dtype: str", field="y")
 
     if dtype == object:
         raw = series.to_numpy(dtype=object, copy=False)
@@ -326,6 +336,13 @@ def _validate_ds_column(series: pd.Series, freq: int | str) -> np.ndarray:
         raise InvalidDataError("ds cannot be boolean", field="ds")
 
     if freq == 1:
+        if _is_all_string_object(series):
+            raise InvalidDataError(
+                f"freq=1 is for integer periods, got string ds column ({dtype}); "
+                "if ds contains dates, parse with pd.to_datetime (or pass a CSV file path directly) "
+                "and use a calendar freq (e.g. freq='D', 'h', 'ME', or 'W-MON'..'W-SUN')",
+                field="ds",
+            )
         if dtype == object:
             # Preserve row order across mixed failures, including missing values.
             return normalize_int_times(series.to_numpy(dtype=object, copy=False))

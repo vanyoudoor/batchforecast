@@ -7,7 +7,7 @@ Two-tier forecasting library for three-column panels (`unique_id`, `ds`, `y`), b
 - **Models**: `from batchforecast.models import Naive, SeasonalNaive, WindowAverage, CrostonClassic, CrostonSBA, TSB` (plus lazy optional `AutoETS`, `AutoARIMA`).
 - **Synthetic datasets**: `from batchforecast.datasets import sales, weekly_sales` (unchanged; loaded only when imported explicitly).
 
-Use a fresh environment for version 0.5.0. Earlier trial interfaces are not supported. For runnable examples, see the [guide](../GUIDE.md).
+This reference covers the 0.5.x release line (current version `0.5.1`). Earlier trial interfaces are not supported. For runnable examples, see the [guide](../GUIDE.md).
 
 ---
 

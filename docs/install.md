@@ -1,6 +1,6 @@
 # Installation Guide
 
-Use a fresh standard CPython 3.12, 3.13, or 3.14 virtual environment. All seven projects use version `0.5.0`. Direct numerical dependencies are pinned to the tested versions (including NumPy 2.5.5 and pandas 3.1.2 for the main package). Keep other projects in separate environments if their requirements differ.
+Use standard CPython 3.12, 3.13, or 3.14 (a fresh virtual environment is recommended, though `0.5.1` also installs cleanly into shared environments such as Google Colab). All seven projects use version `0.5.1` and declare tested runtime dependency ranges (`numpy>=2.0,<3`, `pandas>=2.2,<4`; optional native models also use `scipy>=1.14,<2`, `statsmodels>=0.14.4,<1`, and `coreforecast>=0.0.16,<1`).
 
 ## 1. Install from PyPI
 
@@ -27,7 +27,7 @@ python -I -c "import batchforecast as bf; from batchforecast.datasets import sal
 
 ### Alternative: GitHub Releases wheel bundle or local wheel directory
 
-If you prefer the release archive, download [BatchForecast-0.5.0-wheels.zip](https://github.com/vanyoudoor/batchforecast/releases/download/v0.5.0/BatchForecast-0.5.0-wheels.zip), compare its SHA-256 with the release notes, extract it, and run **one** of the following from the directory containing `base.txt`:
+If you prefer the release archive, download [BatchForecast-0.5.1-wheels.zip](https://github.com/vanyoudoor/batchforecast/releases/download/v0.5.1/BatchForecast-0.5.1-wheels.zip), compare its SHA-256 with the release notes, extract it, and run **one** of the following from the directory containing `base.txt`:
 
 ```bash
 # Base package and its four modules
@@ -42,7 +42,7 @@ The requirements files select local project wheels; third-party dependencies sti
 With matching project wheels in a local directory, add `--find-links=./wheels` and pin the requested version, for example:
 
 ```bash
-python -m pip install --only-binary=:all: --find-links=./wheels "batchforecast[ets,arima]==0.5.0"
+python -m pip install --only-binary=:all: --find-links=./wheels "batchforecast[ets,arima]==0.5.1"
 ```
 
 Use only trusted wheels. Third-party dependencies still require an index unless also supplied locally; for a complete offline directory add `--no-index`. Do not mix builds with the same version number.

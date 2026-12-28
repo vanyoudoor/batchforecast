@@ -1,6 +1,6 @@
 # Platform checks
 
-This is the test matrix, not a record of completed checks for every build. The 0.5.0 prebuilt native wheels target Linux x86-64, glibc 2.34 or newer and standard CPython 3.12–3.14 only. Use a matching interpreter and a compatible C++ runtime. See the [installation guide](install.md).
+This is the test matrix, not a record of completed checks for every build. The 0.5.1 prebuilt native wheels target Linux x86-64, glibc 2.34 or newer and standard CPython 3.12–3.14 only. Use a matching interpreter and a compatible C++ runtime. See the [installation guide](install.md).
 
 Run **Native compatibility** in GitHub Actions manually. Select a runner
 and a standard CPython version. The `all` platform option covers Ubuntu,

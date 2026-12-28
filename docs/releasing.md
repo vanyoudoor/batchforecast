@@ -46,14 +46,14 @@ raw binary as a release wheel.
    If reducing scope, prepare and review a separate candidate rather than
    dropping files from this one: update extras, documentation and checks.
 
-## Manual workflow for 0.5.0
+## Manual workflow for 0.5.1
 
 Use **Publish reviewed distributions** (`.github/workflows/publish.yml`)
 on `main`. Neither a push, a tag nor a GitHub Release triggers it. The
 default `dry-run` validates the existing Release and checks PyPI without
 an environment, OIDC permission or upload. It does not test authentication.
 
-The trusted input is the reviewed manifest `.github/releases/0.5.0.sha256`,
+The trusted input is the reviewed manifest `.github/releases/0.5.1.sha256`,
 not the checksum file downloaded with the assets. The workflow pins the
 tag commit, release ID, manifest digest and exact filenames. It does not
 build or install any packages. A new version needs a new review and pins.
@@ -92,7 +92,7 @@ files and digests for all six standalone projects.
    variable `PYPI_APPROVED_SHA` to the exact full reviewed `main` SHA only
    for the authorized release window. No PyPI token is needed.
 3. As the owner, dispatch `publish` on `main` with the intended batch and
-   the exact confirmation `PUBLISH 0.5.0`. Review each environment request.
+   the exact confirmation `PUBLISH 0.5.1`. Review each environment request.
    The workflow checks the selected files again just before upload.
 4. Clear the variable immediately after the window, even on failure.
    Verify the index-only installation separately. A matching complete

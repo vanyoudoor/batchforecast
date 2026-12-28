@@ -1,4 +1,4 @@
-"""Offline check for the complete 0.5.0 release directory. Never uploads."""
+"""Offline check for the complete 0.5.1 release directory. Never uploads."""
 
 import base64
 import csv
@@ -12,7 +12,7 @@ import tomllib
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 NATIVE = {"batchforecast-ets", "batchforecast-arima"}
 TAGS = [f"cp{v}-cp{v}-manylinux_2_34_x86_64" for v in (312, 313, 314)]
 

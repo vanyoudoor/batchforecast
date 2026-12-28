@@ -21,13 +21,17 @@ HAS_BOTH = find_spec("batchforecast_ets") is not None and find_spec("batchforeca
 DIAG_COLUMNS = ["unique_id", "model", "structure", "aicc"]
 
 
+_NATIVE_STR_DTYPE = str(pd.Series(["a"]).dtype)
+
+
 def _assert_empty_diag(df: pd.DataFrame | None, uid_dtype: str) -> None:
+    expected_uid_dtype = _NATIVE_STR_DTYPE if uid_dtype == "str" else uid_dtype
     assert isinstance(df, pd.DataFrame)
     assert df.columns.tolist() == DIAG_COLUMNS
     assert len(df) == 0
-    assert str(df["unique_id"].dtype) == uid_dtype
-    assert str(df["model"].dtype) == "str"
-    assert str(df["structure"].dtype) == "str"
+    assert str(df["unique_id"].dtype) == expected_uid_dtype
+    assert str(df["model"].dtype) == _NATIVE_STR_DTYPE
+    assert str(df["structure"].dtype) == _NATIVE_STR_DTYPE
     assert str(df["aicc"].dtype) == "float64"
 
 
@@ -53,11 +57,12 @@ def _dual_panel(length: int = 32) -> pd.DataFrame:
 
 
 def _check_diag_values(df: pd.DataFrame, expected: list[tuple[str | int, str, str, float]], uid_dtype: str) -> None:
+    expected_uid_dtype = _NATIVE_STR_DTYPE if uid_dtype == "str" else uid_dtype
     assert df.columns.tolist() == DIAG_COLUMNS
     assert len(df) == len(expected)
-    assert str(df["unique_id"].dtype) == uid_dtype
-    assert str(df["model"].dtype) == "str"
-    assert str(df["structure"].dtype) == "str"
+    assert str(df["unique_id"].dtype) == expected_uid_dtype
+    assert str(df["model"].dtype) == _NATIVE_STR_DTYPE
+    assert str(df["structure"].dtype) == _NATIVE_STR_DTYPE
     assert str(df["aicc"].dtype) == "float64"
     for row_idx, (uid, model, structure, aicc) in enumerate(expected):
         assert df.iloc[row_idx]["unique_id"] == uid

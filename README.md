@@ -4,7 +4,7 @@
 
 Forecast many time series from one table, or backtest candidate models to automatically pick the best one for each series.
 
-[v0.5.0](https://github.com/vanyoudoor/batchforecast/releases/tag/v0.5.0) · [PyPI](https://pypi.org/project/batchforecast/) · CPython 3.12–3.14 · [Apache-2.0](LICENSE) · [中文](zh.md)
+[v0.5.1](https://github.com/vanyoudoor/batchforecast/releases/tag/v0.5.1) · [PyPI](https://pypi.org/project/batchforecast/) · CPython 3.12–3.14 · [Apache-2.0](LICENSE) · [中文](zh.md)
 
 ## Quick start
 
@@ -55,7 +55,7 @@ python -m pip install --only-binary=:all: "batchforecast[ets,arima]"
 
 </details>
 
-Standalone modules can also be installed directly from PyPI (for example, `python -m pip install batchforecast-baselines`). On other platforms, [build the optional models from source](docs/install.md), or use the [0.5.0 wheel bundle](https://github.com/vanyoudoor/batchforecast/releases/download/v0.5.0/BatchForecast-0.5.0-wheels.zip) from GitHub Releases. Read the [platform notes](docs/compatibility.md) before installing AutoARIMA on Intel Mac.
+Standalone modules can also be installed directly from PyPI (for example, `python -m pip install batchforecast-baselines`). On other platforms, [build the optional models from source](docs/install.md), or use the [0.5.1 wheel bundle](https://github.com/vanyoudoor/batchforecast/releases/download/v0.5.1/BatchForecast-0.5.1-wheels.zip) from GitHub Releases. Read the [platform notes](docs/compatibility.md) before installing AutoARIMA on Intel Mac.
 
 ## Why BatchForecast?
 

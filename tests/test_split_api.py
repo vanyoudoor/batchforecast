@@ -190,7 +190,7 @@ def test_top_level_csv_preserves_leading_zeros_and_na(tmp_path):
     out = bf.forecast(path, h=7, levels=[80])
     assert out["unique_id"].unique().tolist() == ["001", "01", "NA"]
     assert len(out) == 21
-    assert str(out["unique_id"].dtype) == "str"
+    assert str(out["unique_id"].dtype) == str(pd.Series(["a"]).dtype)
 
 
 def test_top_level_rejects_bad_mode_and_short_history():

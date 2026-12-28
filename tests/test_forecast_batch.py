@@ -132,6 +132,8 @@ def test_batch_global_errors_before_model_calls(monkeypatch):
         df.assign(unique_id=df.unique_id.mask(df.unique_id == "B")),
         df.astype({"ds": float}), df.astype({"ds": "category"}), df.astype({"y": bool}),
         df.assign(ds=pd.Series([None] * len(df), index=df.index, dtype=object), y="text"),
+        df.assign(ds=pd.Series([None] * len(df), index=df.index, dtype=object), y=pd.Series(["text"] * len(df), index=df.index, dtype=object)),
+        df.assign(ds=pd.Series(["2024-01-01"] * len(df), index=df.index, dtype=object)),
     ):
         with pytest.raises(ForecastError) as exc:
             fc.select(bad, **opts)

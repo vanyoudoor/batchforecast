@@ -4,7 +4,7 @@
 
 把多个商品或指标放进一张表一次出预测，或自动按历史回测误差为每条序列挑出最优模型。
 
-[v0.5.0](https://github.com/vanyoudoor/batchforecast/releases/tag/v0.5.0) · [PyPI](https://pypi.org/project/batchforecast/) · CPython 3.12–3.14 · [Apache-2.0](LICENSE) · [English](README.md)
+[v0.5.1](https://github.com/vanyoudoor/batchforecast/releases/tag/v0.5.1) · [PyPI](https://pypi.org/project/batchforecast/) · CPython 3.12–3.14 · [Apache-2.0](LICENSE) · [English](README.md)
 
 ## 快速开始
 
@@ -55,7 +55,7 @@ python -m pip install --only-binary=:all: "batchforecast[ets,arima]"
 
 </details>
 
-也可以从 PyPI 按需单独安装任意独立模块（例如 `python -m pip install batchforecast-baselines`）。其他平台的原生模型需要[源码编译](docs/install.md)，或从 GitHub Releases 下载 [0.5.0 安装包](https://github.com/vanyoudoor/batchforecast/releases/download/v0.5.0/BatchForecast-0.5.0-wheels.zip)。Intel Mac 安装 AutoARIMA 前请先读[平台说明](docs/compatibility.md)。
+也可以从 PyPI 按需单独安装任意独立模块（例如 `python -m pip install batchforecast-baselines`）。其他平台的原生模型需要[源码编译](docs/install.md)，或从 GitHub Releases 下载 [0.5.1 安装包](https://github.com/vanyoudoor/batchforecast/releases/download/v0.5.1/BatchForecast-0.5.1-wheels.zip)。Intel Mac 安装 AutoARIMA 前请先读[平台说明](docs/compatibility.md)。
 
 ## 为什么选择 BatchForecast？
 

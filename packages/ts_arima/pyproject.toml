@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "batchforecast-arima"
-version = "0.5.0"
+version = "0.5.1"
 description = "Optional standalone AutoARIMA forecasting package with a compiled C++20 kernel."
 readme = "README.md"
 license = "Apache-2.0 AND MPL-2.0 AND BSD-3-Clause AND (Apache-2.0 WITH LLVM-exception)"
@@ -17,11 +17,11 @@ license-files = [
 ]
 requires-python = ">=3.12,<3.15"
 dependencies = [
-    "numpy==2.5.5",
-    "scipy==1.18.1",
-    "statsmodels==0.15.0",
-    "pandas==3.1.2",
-    "coreforecast==0.0.20",
+    "numpy>=2.0,<3",
+    "scipy>=1.14,<2",
+    "statsmodels>=0.14.4,<1",
+    "pandas>=2.2,<4",
+    "coreforecast>=0.0.16,<1",
 ]
 
 [project.urls]

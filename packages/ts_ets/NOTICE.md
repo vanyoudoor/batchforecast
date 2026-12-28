@@ -1,6 +1,6 @@
 # Provenance, Licensing, and Modification Log
 
-This document records the upstream sources, build-time header dependencies, bundled license texts, and per-file modifications for `batchforecast-ets` (`import batchforecast_ets`, `0.5.0`).
+This document records the upstream sources, build-time header dependencies, bundled license texts, and per-file modifications for `batchforecast-ets` (`import batchforecast_ets`, `0.5.1`).
 
 > This notice identifies source archives, modifications and third-party terms. For wheels, the unmodified Eigen source corresponding to the compiled headers is available at the archive URL below under MPL-2.0; see the included license texts.
 
@@ -47,7 +47,7 @@ This document records the upstream sources, build-time header dependencies, bund
 ### 4. Other Build/Runtime Components (Not Bundled)
 
 - `setuptools==84.2.1` (MIT): PEP 517 build backend only; not compiled into or bundled in wheels.
-- `numpy==2.5.5`, `scipy==1.18.1`, `statsmodels==0.15.0`: external runtime dependencies installed separately; not bundled in the sdist or wheel.
+- `numpy>=2.0,<3`, `scipy>=1.14,<2`, `statsmodels>=0.14.4,<1`: external runtime dependencies installed separately; not bundled in the sdist or wheel.
 - Platform C/C++ runtime libraries (for example, `libstdc++`, `libc++`, or MSVC runtime libraries) may be dynamically linked depending on the target toolchain and OS.
 
 ## Per-File Source and Modification Log
@@ -67,7 +67,7 @@ This document records the upstream sources, build-time header dependencies, bund
 | `src/batchforecast_ets/_kernel/__init__.py` | New file | One-line package docstring |
 | `src/batchforecast_ets/__init__.py` | New file | Re-exports public API |
 | `src/batchforecast_ets/models.py` | New file | Standalone single-series `AutoETS` wrapper; updated missing-extension error text to `batchforecast-ets` / `batchforecast_ets` |
-| `pyproject.toml`, `setup.py`, `MANIFEST.in` | New files | PEP 517/621/639 packaging metadata (`batchforecast-ets` `0.5.0`, `>=3.12,<3.15`), explicit `EIGEN_INCLUDE_DIR` path/header check (version pinned by release process), `EIGEN_MPL2_ONLY`, portable C++20 flags with neutral path-prefix remapping (`-ffile-prefix-map` on GCC/Clang; `/experimental:deterministic` + `/pathmap:` on MSVC) |
+| `pyproject.toml`, `setup.py`, `MANIFEST.in` | New files | PEP 517/621/639 packaging metadata (`batchforecast-ets` `0.5.1`, `>=3.12,<3.15`), explicit `EIGEN_INCLUDE_DIR` path/header check (version pinned by release process), `EIGEN_MPL2_ONLY`, portable C++20 flags with neutral path-prefix remapping (`-ffile-prefix-map` on GCC/Clang; `/experimental:deterministic` + `/pathmap:` on MSVC) |
 | `tests/test_ts_ets.py`, `tests/test_long_horizon.py`, `tests/README.md` | New files | Standalone unit tests (imports updated to `batchforecast_ets`) and English test criteria documentation |
 | `README.md`, `NOTICE.md` | New files | English package documentation, provenance, and modification log |
 

@@ -14,6 +14,7 @@ import batchforecast_eval
 
 from ._input import (
     InvalidDataError,
+    _is_all_string_object,
     _prepare_columns,
     _validate_ds_column,
     _table_ids,
@@ -155,8 +156,12 @@ def _run_batch_report(
     ds, y = df["ds"], df["y"]
     # Run the same dtype checks without letting one bad value mask a schema error.
     time_dtype = _validate_ds_column(ds.iloc[:0], options.freq).dtype
+    if options.freq == 1 and _is_all_string_object(ds):
+        _validate_ds_column(ds, options.freq)
     cutoff = _cutoff_for_dtype(options.expected_cutoff, time_dtype)
     _validate_y(y.iloc[:0])
+    if _is_all_string_object(y):
+        _validate_y(y)
 
     groups: dict[str | int, list[int]] = {}
     for position, uid in enumerate(ids.tolist()):

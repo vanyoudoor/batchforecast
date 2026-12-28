@@ -1,5 +1,19 @@
 # Release notes
 
+## 0.5.1
+
+Compatibility release across all seven distributions so BatchForecast installs
+cleanly into existing Python environments (including Google Colab and Jupyter)
+without forcing exact single-version pins on numerical libraries.
+
+- Relax third-party runtime dependency pins to tested version ranges:
+  `numpy>=2.0,<3`, `pandas>=2.2,<4`, `scipy>=1.14,<2`,
+  `statsmodels>=0.14.4,<1`, and `coreforecast>=0.0.16,<1`. Internal
+  sibling dependencies remain locked to `0.5.1`.
+- Handle pandas 2.2+ default `object`-backed all-string columns identically to
+  pandas 3.x `StringDtype` columns during table schema validation and
+  `errors="isolate"` batch checks.
+
 ## 0.5.0
 
 First release line. All seven distributions use the same version. See the

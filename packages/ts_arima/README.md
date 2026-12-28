@@ -1,6 +1,6 @@
 # `batchforecast_arima`: Standalone AutoARIMA Forecasting
 
-Distribution name: `batchforecast-arima` (optional native extension package, `0.5.0`).
+Distribution name: `batchforecast-arima` (optional native extension package, `0.5.1`).
 
 Standalone single-series AutoARIMA package independent of `batchforecast`, `batchforecast-series-plan`, `batchforecast-baselines`, `batchforecast-ets`, `batchforecast-calibration`, `batchforecast-eval`, and `statsforecast`. At runtime it executes its own compiled C++20 extension and does not require `statsforecast` or any upstream source tree.
 
@@ -29,7 +29,7 @@ EIGEN_INCLUDE_DIR=/path/to/eigen-3.4.1 uv build --python "$py" --wheel --out-dir
 uv pip install --python "$py" "$wheels"/*.whl
 ```
 
-Build isolation installs `setuptools==84.2.1` and `pybind11==3.1.0`. Runtime dependencies are declared in `pyproject.toml` (`numpy==2.5.5`, `scipy==1.18.1`, `statsmodels==0.15.0`, `pandas==3.1.2`, `coreforecast==0.0.20`). The build uses portable C++20 flags with `EIGEN_MPL2_ONLY`, preserves IEEE-754 floating-point semantics (no `-ffast-math` or `/fp:fast`), keeps assertions enabled (`-UNDEBUG` / `/UNDEBUG`), and avoids machine-specific ISA flags (no `-march=native`).
+Build isolation installs `setuptools==84.2.1` and `pybind11==3.1.0`. Runtime dependencies are declared in `pyproject.toml` (`numpy>=2.0,<3`, `scipy>=1.14,<2`, `statsmodels>=0.14.4,<1`, `pandas>=2.2,<4`, `coreforecast>=0.0.16,<1`). The build uses portable C++20 flags with `EIGEN_MPL2_ONLY`, preserves IEEE-754 floating-point semantics (no `-ffast-math` or `/fp:fast`), keeps assertions enabled (`-UNDEBUG` / `/UNDEBUG`), and avoids machine-specific ISA flags (no `-march=native`).
 
 To avoid embedding build-host paths from assertion `__FILE__` strings into the compiled extension, `setup.py` remaps the Eigen, pybind11, CPython header roots and the package build root to neutral relative prefixes (`eigen`, `pybind11/include`, `python/include`, `batchforecast-arima`) via `-ffile-prefix-map` on GCC/Clang and `/experimental:deterministic` + `/pathmap:` with MSVC on Windows. Verify paths in any release binary separately.
 

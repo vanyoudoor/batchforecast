@@ -4,14 +4,14 @@ build-backend = "uv_build"
 
 [project]
 name = "batchforecast-baselines"
-version = "0.5.0"
+version = "0.5.1"
 description = "Standalone baseline and intermittent-demand forecasting models for single and batch series."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.15"
 dependencies = [
-    "numpy==2.5.5",
+    "numpy>=2.0,<3",
 ]
 
 [project.urls]

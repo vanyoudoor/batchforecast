@@ -346,7 +346,7 @@ assert list(sales.columns) == ["unique_id", "ds", "y"]
     from batchforecast.datasets import sales
 
     assert list(sales.columns) == ["unique_id", "ds", "y"]
-    assert str(sales["unique_id"].dtype) == "str"
+    assert str(sales["unique_id"].dtype) == str(pd.Series(["a"]).dtype)
     assert str(sales["ds"].dtype) == "datetime64[us]"
     assert str(sales["y"].dtype) == "float64"
     assert sorted(sales["unique_id"].unique().tolist()) == ["A", "B", "C"]

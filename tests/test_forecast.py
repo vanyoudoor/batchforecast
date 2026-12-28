@@ -445,6 +445,8 @@ def test_invalid_unique_id_and_y_rejected_with_row_position(monkeypatch):
         (pd.Series([True, False, True, False], dtype="bool"), None),
         (pd.Series([True, False, True, False], dtype="boolean"), None),
         (pd.Series(["1.0", "2.0", "3.0", "4.0"], dtype="str"), None),
+        (pd.Series(["1.0", "2.0", "3.0", "4.0"], dtype=object), None),
+        (pd.Series([1.0, "2.0", 3.0, 4.0], dtype=object), 1),
     ]
     for y_col, expected_pos in bad_y_cases:
         bad_df = pd.DataFrame(
@@ -535,6 +537,8 @@ def test_time_axis_validation_and_invalid_freq_across_entries(monkeypatch):
         (pd.Series([1, np.timedelta64(2, "ns"), 3], dtype=object), 1),
         (pd.Series([1.0, 2.0, 3.0], dtype="float64"), None),
         (pd.Series(["1", "2", "3"], dtype="str"), None),
+        (pd.Series(["1", "2", "3"], dtype=object), None),
+        (pd.Series([1, "2", 3], dtype=object), 1),
         (pd.Series([True, False, True], dtype="bool"), None),
     ]
     for ds_col, expected_pos in bad_ds_int:
