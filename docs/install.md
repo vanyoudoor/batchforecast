@@ -2,9 +2,32 @@
 
 Use a fresh standard CPython 3.12, 3.13, or 3.14 virtual environment. All seven projects use version `0.5.0`. Direct numerical dependencies are pinned to the tested versions (including NumPy 2.5.5 and pandas 3.1.2 for the main package). Keep other projects in separate environments if their requirements differ.
 
-## 1. Install from GitHub Releases
+## 1. Install from PyPI
 
-Download [BatchForecast-0.5.0-wheels.zip](https://github.com/vanyoudoor/batchforecast/releases/download/v0.5.0/BatchForecast-0.5.0-wheels.zip). Compare its SHA-256 with the release notes. Extract it and run **one** of the following from the directory containing `base.txt`:
+Choose **one** profile:
+
+```bash
+# Base package and its four standalone modules (pure Python)
+python -m pip install batchforecast
+
+# Base plus AutoETS and/or AutoARIMA prebuilt wheels (Linux x86-64)
+python -m pip install --only-binary=:all: "batchforecast[ets]"
+python -m pip install --only-binary=:all: "batchforecast[arima]"
+python -m pip install --only-binary=:all: "batchforecast[ets,arima]"
+```
+
+The five base wheels are pure Python. The optional native wheels target Linux x86-64, glibc 2.34+ and a compatible C++ runtime (`GLIBCXX_3.4.29`). For other platforms, see source builds below. The binary-only flag prevents accidental local compilation. Both optional packages are needed for `mode="accurate"`.
+
+Verify the installation:
+
+```bash
+python -m pip check
+python -I -c "import batchforecast as bf; from batchforecast.datasets import sales; print(bf.forecast(sales, h=7).head())"
+```
+
+### Alternative: GitHub Releases wheel bundle or local wheel directory
+
+If you prefer the release archive, download [BatchForecast-0.5.0-wheels.zip](https://github.com/vanyoudoor/batchforecast/releases/download/v0.5.0/BatchForecast-0.5.0-wheels.zip), compare its SHA-256 with the release notes, extract it, and run **one** of the following from the directory containing `base.txt`:
 
 ```bash
 # Base package and its four modules
@@ -14,27 +37,12 @@ python -m pip install --only-binary=:all: -r base.txt
 python -m pip install --only-binary=:all: -r linux.txt
 ```
 
-The requirements files select local project wheels. Third-party dependencies still require an index or cache. Use `python -m pip check` after installation. The included `SHA256SUMS` covers the extracted files (run `sha256sum -c SHA256SUMS` on Linux).
+The requirements files select local project wheels; third-party dependencies still require an index or cache. The included `SHA256SUMS` covers the extracted files (run `sha256sum -c SHA256SUMS` on Linux).
 
-### Alternative: an index or local wheel directory
-
-These commands require an index hosting the release. If it is not available, use the source instructions below. Choose **one** profile:
-
-```bash
-python -m pip install batchforecast
-python -m pip install --only-binary=:all: "batchforecast[ets]"
-python -m pip install --only-binary=:all: "batchforecast[arima]"
-python -m pip install --only-binary=:all: "batchforecast[ets,arima]"
-```
-
-The five base wheels are pure Python. The optional native wheels target Linux x86-64, glibc 2.34+ and a compatible C++ runtime (GLIBCXX_3.4.29). For other platforms, see source builds below. The binary-only flag prevents accidental local compilation. Both optional packages are needed for `mode="accurate"`.
-
-With the matching project wheels in a local directory, add `--find-links=./wheels` and pin the requested version, for example:
+With matching project wheels in a local directory, add `--find-links=./wheels` and pin the requested version, for example:
 
 ```bash
 python -m pip install --only-binary=:all: --find-links=./wheels "batchforecast[ets,arima]==0.5.0"
-python -m pip check
-python -I -c "import batchforecast as bf; from batchforecast.datasets import sales; print(bf.forecast(sales, h=7).head())"
 ```
 
 Use only trusted wheels. Third-party dependencies still require an index unless also supplied locally; for a complete offline directory add `--no-index`. Do not mix builds with the same version number.
@@ -64,4 +72,4 @@ python -m pip install ./packages/ts_ets ./packages/ts_arima
 
 ## 4. Standalone modules
 
-Each standalone package under `packages/` can also be installed on its own (for example, `python -m pip install ./packages/ts_baselines`). See [Installable modules](../README.md#installable-modules) for dependencies and API links.
+Each standalone package can be installed on its own from PyPI (`batchforecast-series-plan`, `batchforecast-baselines`, `batchforecast-calibration`, `batchforecast-eval`, `batchforecast-ets`, `batchforecast-arima`), for example `python -m pip install batchforecast-baselines`, or from local source under `packages/` (for example, `python -m pip install ./packages/ts_baselines`). See [Installable modules](../README.md#installable-modules) for dependencies and API links.

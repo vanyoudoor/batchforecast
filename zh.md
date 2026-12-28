@@ -4,7 +4,7 @@
 
 把多个商品或指标放进一张表一次出预测，或自动按历史回测误差为每条序列挑出最优模型。
 
-[v0.5.0](https://github.com/vanyoudoor/batchforecast/releases/tag/v0.5.0) · CPython 3.12–3.14 · [Apache-2.0](LICENSE) · [English](README.md)
+[v0.5.0](https://github.com/vanyoudoor/batchforecast/releases/tag/v0.5.0) · [PyPI](https://pypi.org/project/batchforecast/) · CPython 3.12–3.14 · [Apache-2.0](LICENSE) · [English](README.md)
 
 ## 快速开始
 
@@ -38,24 +38,24 @@ print(weekly.summary)
 
 ## 安装
 
-下载 [0.5.0 安装包](https://github.com/vanyoudoor/batchforecast/releases/download/v0.5.0/BatchForecast-0.5.0-wheels.zip)，解压后进入包含 `base.txt` 的目录，在标准 CPython 3.12–3.14 的全新虚拟环境中运行：
+在标准 CPython 3.12–3.14 的全新虚拟环境中运行：
 
 ```bash
-python -m pip install --only-binary=:all: -r base.txt
+python -m pip install batchforecast
 ```
 
 <details>
 <summary>同时安装 AutoETS 与 AutoARIMA（Linux x86-64）</summary>
 
-需要 glibc 2.34+ 和兼容的 C++ 运行库。改用以下命令即可安装基础版和两个可选模型，无需编译器：
+需要 glibc 2.34+ 和兼容的 C++ 运行库（`GLIBCXX_3.4.29`）。使用以下命令即可安装基础版和两个预编译原生模型，无需编译器：
 
 ```bash
-python -m pip install --only-binary=:all: -r linux.txt
+python -m pip install --only-binary=:all: "batchforecast[ets,arima]"
 ```
 
 </details>
 
-项目 wheel 已随包提供，第三方依赖仍需包索引或缓存。其他平台的原生模型需要[源码编译](docs/install.md)。Intel Mac 安装 AutoARIMA 前请先读[平台说明](docs/compatibility.md)。
+也可以从 PyPI 按需单独安装任意独立模块（例如 `python -m pip install batchforecast-baselines`）。其他平台的原生模型需要[源码编译](docs/install.md)，或从 GitHub Releases 下载 [0.5.0 安装包](https://github.com/vanyoudoor/batchforecast/releases/download/v0.5.0/BatchForecast-0.5.0-wheels.zip)。Intel Mac 安装 AutoARIMA 前请先读[平台说明](docs/compatibility.md)。
 
 ## 为什么选择 BatchForecast？
 
