@@ -1,0 +1,60 @@
+name: Installed package tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install build twine
+      - name: Build wheels via source distributions
+        run: |
+          for project in packages/series_plan packages/ts_baselines packages/ts_calibration packages/ts_eval .; do
+            python -m build --outdir "$RUNNER_TEMP/dist" "$project"
+          done
+          python -m twine check --strict "$RUNNER_TEMP"/dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distributions
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ['3.12', '3.13', '3.14']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: distributions
+          path: dist
+      - name: Install the five local wheels with binary dependencies only
+        shell: bash
+        run: |
+          python -m pip install --only-binary=:all: dist/*.whl pytest
+          python -m pip check
+      - name: Test installed code, not the source tree
+        run: |
+          python -I -m pytest -o pythonpath= --import-mode=importlib -q
+          python -I examples/first.py
+          python -I examples/updates.py

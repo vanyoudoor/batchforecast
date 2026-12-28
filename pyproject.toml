@@ -1,0 +1,39 @@
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14"]
+build-backend = "uv_build"
+
+[project]
+name = "batchforecast"
+version = "0.5.0rc1"
+description = "Batch time-series forecasting, backtesting, and per-series model selection."
+readme = "PYPI.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.12,<3.15"
+dependencies = [
+    "numpy==2.5.5",
+    "pandas==3.1.2",
+    "batchforecast-series-plan==0.5.0rc1",
+    "batchforecast-baselines==0.5.0rc1",
+    "batchforecast-calibration==0.5.0rc1",
+    "batchforecast-eval==0.5.0rc1",
+]
+
+[tool.uv.build-backend]
+module-name = "batchforecast"
+
+[tool.pytest.ini_options]
+pythonpath = [
+    "src",
+    "packages/series_plan/src",
+    "packages/ts_baselines/src",
+    "packages/ts_calibration/src",
+    "packages/ts_eval/src",
+]
+testpaths = [
+    "tests",
+    "packages/series_plan/tests",
+    "packages/ts_baselines/tests",
+    "packages/ts_calibration/tests",
+    "packages/ts_eval/tests",
+]

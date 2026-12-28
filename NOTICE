@@ -1,0 +1,23 @@
+This distribution (batchforecast 0.5.0rc1) contains only the five base
+components:
+  - batchforecast
+  - batchforecast-series-plan
+  - batchforecast-baselines
+  - batchforecast-calibration
+  - batchforecast-eval
+
+These five base components do not include Nixtla/statsforecast source files or
+optional native extension packages (AutoARIMA / AutoETS).
+
+Attribution note for the separate upstream project history:
+The companion optional native extension packages (not included in this release
+or distribution) contain modified portions of Nixtla/statsforecast:
+
+  Copyright 2022 Nixtla
+  Licensed under the Apache License, Version 2.0.
+  Upstream: https://github.com/Nixtla/statsforecast/tree/16c33ee2bf9a4699e7fb1b57902d396a1fd9c08d
+
+Those optional native packages also reference Eigen headers at build time only
+(compiled with -DEIGEN_MPL2_ONLY). None of those optional native packages,
+adapted Nixtla/statsforecast files, or Eigen headers are included in this
+batchforecast release.
