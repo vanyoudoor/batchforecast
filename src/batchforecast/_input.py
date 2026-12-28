@@ -354,7 +354,7 @@ def _validate_ds_column(series: pd.Series, freq: int | str) -> np.ndarray:
         if pd.api.types.is_string_dtype(dtype):
             raise InvalidDataError(
                 f"freq=1 is for integer periods, got string ds column ({dtype}); "
-                "if ds contains dates, parse with pd.to_datetime (or load via fc.read_csv) "
+                "if ds contains dates, parse with pd.to_datetime (or pass a CSV file path directly) "
                 "and use a calendar freq (e.g. freq='D', 'h', 'ME', or 'W-MON'..'W-SUN')",
                 field="ds",
             )
@@ -384,13 +384,13 @@ def _validate_ds_column(series: pd.Series, freq: int | str) -> np.ndarray:
     if pd.api.types.is_string_dtype(dtype):
         raise InvalidDataError(
             f"freq={freq!r} requires timezone-naive {anchor} datetime64 ds column, got string dtype {dtype}; "
-            "parse dates with pd.to_datetime(..., errors='raise') or load via fc.read_csv(path)",
+            "parse dates with pd.to_datetime(..., errors='raise') or pass a CSV file path directly",
             field="ds",
         )
     if dtype == object:
         raise InvalidDataError(
             f"freq={freq!r} requires timezone-naive {anchor} datetime64 ds column, got dtype {dtype}; "
-            "parse values to timezone-naive datetime64 (or load via fc.read_csv(path))",
+            "parse values to timezone-naive datetime64 (or pass a CSV file path directly)",
             field="ds",
         )
     raise InvalidDataError(
@@ -451,7 +451,7 @@ def _prepare_columns(
             elif isinstance(val, str):
                 message = (
                     f"ds: freq=1 is for integer periods; got str at position {pos}. "
-                    "If ds contains dates, parse to datetime64 (or load via fc.read_csv) "
+                    "If ds contains dates, parse to datetime64 (or pass a CSV file path directly) "
                     "and use a calendar freq such as 'D'"
                 )
             elif isinstance(val, (date, np.datetime64)):

@@ -321,7 +321,7 @@ def read_csv_table(path: str | os.PathLike[str], *, freq: int | str) -> pd.DataF
     non-empty content, verbatim string ``unique_id``, ``ds`` parsing for
     ``freq``, and finite numeric ``y``. Does NOT check continuity, duplicates,
     roster, cutoff, history length, or model constraints; those checks run in
-    ``forecast``, ``backtest``, ``select_forecast``, and ``session`` so
+    ``forecast``, ``backtest``, ``select``, and ``session`` so
     isolation and roster contracts are never bypassed.
     """
     from ._forecaster import ForecastError

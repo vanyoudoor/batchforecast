@@ -1,4 +1,4 @@
-The five base distributions (0.5.0rc1) contain only:
+The five base distributions (main 0.5.0rc2, standalone modules 0.5.0rc1) contain only:
   - batchforecast
   - batchforecast-series-plan
   - batchforecast-baselines

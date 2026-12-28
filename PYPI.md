@@ -1,41 +1,35 @@
 # BatchForecast
 
-Forecast multiple time series from one pandas table. Compare models on historical windows, select a model per series, and forecast the next horizon. Use per-period errors or errors on the full horizon total.
+Forecast many time series from one table. Each series gets the model with the lowest backtest error among the candidates. You get a pandas DataFrame, ready to save.
 
-Requires CPython 3.12–3.14. The main package installs four standalone modules and six baseline models. No native model extensions are included.
-
-## Quick start
-
-Forecast the next 7 days for three stores using the built-in synthetic sales data. No files needed.
+## One call
 
 ```python
-from batchforecast import Forecaster, SeasonalNaive
+import batchforecast as bf
 from batchforecast.datasets import sales
 
-fc = Forecaster(models=[SeasonalNaive(7)], freq="D")
-print(fc.forecast(sales, h=7).future)
+result = bf.forecast(sales, h=7, levels=[90])
+print(result.head())
 ```
 
-The result has 21 rows. With daily data (`freq="D"`), repeat the sales from the same weekday last week (`SeasonalNaive(7)`) for the next 7 days (`h=7`).
+This forecasts seven days for three stores. Replace `sales` with a local CSV path or a DataFrame containing exactly `unique_id`, `ds` and `y`. The default is daily data. Provide at least 35 consecutive days per store for this example. Each output row contains the store, date, forecast, bounds and winning model.
 
-**Unsure which model to use?** Compare the latest value, the same weekday last week and a 14-day average, then pick a model per store:
+## Choose the candidates and the scoring rule
 
 ```python
-from batchforecast import Forecaster, Naive, SeasonalNaive, WindowAverage
 from batchforecast.datasets import sales
+from batchforecast.models import Naive, SeasonalNaive, WindowAverage
+from batchforecast.pro import Forecaster
 
 fc = Forecaster(models=[Naive(), SeasonalNaive(7), WindowAverage(14)], freq="D")
-print(fc.select_forecast(sales, h=7).summary)
+daily = fc.select(sales, h=7)
+print(daily.forecast)
+print(daily.reselect(score_unit="window_total").summary)
 ```
 
-Each row shows one store’s selected model and forecast total for the next 7 days. By default, selection uses daily errors across four non-overlapping 7-day windows. To compare errors in weekly totals, add `score_unit="window_total"`.
+The second result selects by errors in weekly totals, without fitting again.
 
-## Standalone packages
-
-- `batchforecast-baselines`: single-series forecasts and vectorized batch points.
-- `batchforecast-series-plan`: time axes and backtest windows.
-- `batchforecast-eval`: paired scoring and model selection.
-- `batchforecast-calibration`: prediction intervals from historical errors.
+Standard CPython 3.12–3.14. The main package uses four standalone packages: series planning, baselines, calibration and evaluation. No native models are required by either example. The optional accurate mode needs both AutoETS and AutoARIMA.
 
 Apache-2.0. Independent of the official StatsForecast distribution.
 

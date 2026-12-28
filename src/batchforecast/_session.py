@@ -2,18 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import fields, replace
 import os
 import sys
 from types import FunctionType, ModuleType
-from typing import Any
 
 import pandas as pd
 
-from ._batch import SelectForecastBatchResult, _run_batch_report
-from .api import _selection_options
+from ._batch import _BatchResult, _run_batch_report
 
 
 def _implementation(packages: set[str]) -> dict[tuple[str, ...], object]:
@@ -48,7 +45,7 @@ def _check(previous, current):
             raise RuntimeError(f"implementation changed at {'.'.join(path)}; create a new session")
 
 
-def _detach(batch: SelectForecastBatchResult) -> SelectForecastBatchResult:
+def _detach(batch: _BatchResult) -> _BatchResult:
     # Keep output ownership independent of how pandas wraps cached columns.
     # Failures are never cached. Output cells are scalars.
     if batch.success is None:
@@ -61,42 +58,15 @@ def _detach(batch: SelectForecastBatchResult) -> SelectForecastBatchResult:
             out.columns = table.columns.copy(deep=True)
             out.index = table.index.copy(deep=True)
             tables[field.name] = out
-    return SelectForecastBatchResult(type(batch.success)(**tables), batch.failures)
+    return _BatchResult(type(batch.success)(**tables), batch.failures)
 
 
-class SelectForecastSession:
+class _SessionEngine:
     """Fixed selection options; submit a complete DataFrame on every update, serially."""
 
     __slots__ = ("_pid", "_options", "_packages", "_state")
 
-    def __init__(
-        self,
-        *,
-        models: Mapping[str, Any],
-        freq: int | str,
-        h: int,
-        n_windows: int,
-        step_size: int = 1,
-        levels: Sequence[int] | None = None,
-        calibration_windows: int | None = None,
-        backtest_h: int | None = None,
-        metric: str = "mae",
-        expected_cutoff: int | pd.Timestamp | None = None,
-    ):
-        options = _selection_options(
-            models=models, freq=freq, h=h, n_windows=n_windows, step_size=step_size,
-            levels=levels, calibration_windows=calibration_windows, backtest_h=backtest_h,
-            metric=metric, expected_cutoff=expected_cutoff,
-        )
-        self._start(options)
-
-    @classmethod
-    def _from_options(cls, options):
-        session = cls.__new__(cls)
-        session._start(options)
-        return session
-
-    def _start(self, options):
+    def __init__(self, options):
         self._pid = os.getpid()
         # Snapshot only validated specs, not the caller's mapping or bound model functions.
         candidates = tuple(replace(c, spec=deepcopy(c.spec)) for c in options.model_items)
@@ -116,10 +86,6 @@ class SelectForecastSession:
 
     def __reduce__(self):
         raise TypeError("selection sessions cannot be serialized or copied")
-
-    def update(self, df: pd.DataFrame) -> SelectForecastBatchResult:
-        """Replace the last snapshot on success, including when every entity failed."""
-        return self._update_view(df, lambda batch, _: batch)
 
     def _update_view(self, df: pd.DataFrame, build):
         if os.getpid() != self._pid:

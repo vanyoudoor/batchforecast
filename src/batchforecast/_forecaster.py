@@ -15,14 +15,15 @@ import numpy as np
 import pandas as pd
 from batchforecast_series_plan import SeriesPlanError, validate_freq
 
-from . import api
-from ._batch import EntityFailure, SelectForecastBatchResult, _computation_reason, _run_batch
+from . import _core as core
+from ._batch import EntityFailure, _BatchResult, _computation_reason, _run_batch
 from ._csv import read_csv_table
-from ._input import _RosterMismatch
-from ._session import SelectForecastSession
+from ._input import InvalidDataError, _RosterMismatch
+from ._session import _SessionEngine
 
 _IDs = Sequence[str | int] | np.ndarray | pd.Index | pd.Series
-_DEFAULT_N_WINDOWS = 4
+_Data = str | os.PathLike[str] | pd.DataFrame
+_DEFAULT_WINDOWS = 4
 
 
 class _UnsetType:
@@ -33,30 +34,28 @@ class _UnsetType:
 _UNSET: Any = _UnsetType()
 
 
-def _resolve_windows(h, n_windows, step_size, backtest_h=None):
-    """Apply onboarding defaults without hiding invalid explicit arguments.
+def _resolve_step(h: int, step: Any, backtest_h: int | None = None) -> int:
+    """Default step to backtest_h (which defaults to h) without masking explicit invalid values."""
+    if step is _UNSET:
+        if backtest_h is None:
+            return core._validate_positive_int(h, "h")
+        return core._validate_positive_int(backtest_h, "backtest_h")
+    return step
 
-    - Neither n_windows nor step_size passed: 4 non-overlapping windows
-      (step_size = backtest_h, which defaults to h).
-    - n_windows omitted, step_size passed: n_windows = 4 with caller's step_size.
-    - n_windows passed, step_size omitted: keep legacy step_size = 1.
-    - Explicit None/bool/non-positive values still fail validation.
-    """
-    if n_windows is _UNSET:
-        eff_n = _DEFAULT_N_WINDOWS
-        if step_size is _UNSET:
-            horizon = api._validate_positive_int(h, "h")
-            eff_step = horizon if backtest_h is None else api._validate_positive_int(backtest_h, "backtest_h")
-        else:
-            eff_step = step_size
-    else:
-        eff_n = n_windows
-        eff_step = 1 if step_size is _UNSET else step_size
-    return eff_n, eff_step
+
+def _load_data(data: Any, *, freq: int | str) -> pd.DataFrame:
+    if isinstance(data, pd.DataFrame):
+        return data
+    if isinstance(data, (str, os.PathLike, bytes, bytearray)):
+        return read_csv_table(data, freq=freq)
+    raise InvalidDataError(
+        f"data must be a pandas DataFrame or local CSV file path, got {type(data).__name__}",
+        field="data",
+    )
 
 
 class ForecastError(Exception):
-    """Expected refusal by Forecaster. Inspect code, stage, context and __cause__."""
+    """Expected refusal by forecast() or Forecaster. Inspect code, stage, context and __cause__."""
 
     def __init__(self, code: str, stage: str, context: dict, message: str):
         self.code = code
@@ -70,9 +69,9 @@ def _boundary():
     ambient = sys.exception()
     try:
         yield
-    except (_RosterMismatch, api._InvalidOption, api.InvalidDataError, SeriesPlanError, api._CutoffMismatch,
-            api._InsufficientHistory, api._NegativeObservation, api._ComputationFailed) as exc:
-        if isinstance(exc, api._ComputationFailed):
+    except (_RosterMismatch, core._InvalidOption, InvalidDataError, SeriesPlanError, core._CutoffMismatch,
+            core._InsufficientHistory, core._NegativeObservation, core._ComputationFailed) as exc:
+        if isinstance(exc, core._ComputationFailed):
             # The strict core chains even unexpected model errors. Apply the
             # same cause filter as isolation, not a blanket RuntimeError catch.
             _computation_reason(exc, ambient)
@@ -86,90 +85,64 @@ def _boundary():
         raise ForecastError(exc.code, stage, exc.context.copy(), str(exc)) from exc
 
 
-def _score_unit(value):
+def _score_unit(value: Any) -> str:
     if not isinstance(value, str) or value not in ("point", "window_total"):
-        raise api._InvalidOption("score_unit", "score_unit must be 'point' or 'window_total'")
+        raise core._InvalidOption("score_unit", "score_unit must be 'point' or 'window_total'")
     return "point" if value == "point" else "window_total"
 
 
-def _models(models):
+def _models(models: Any) -> dict[str, Any]:
     if isinstance(models, list):
         if not models:
-            raise api._InvalidOption(
+            raise core._InvalidOption(
                 "models",
-                "expected non-empty dict, list of (name, spec) tuples, or list of built-in "
-                "model instances, e.g. [Naive(), SeasonalNaive(7)]",
+                "expected non-empty dict or list of built-in model instances, "
+                "e.g. [Naive(), SeasonalNaive(7)] or {'m1': Naive(), 'm2': Naive()}",
             )
-        if isinstance(models[0], tuple):
-            result = {}
-            for index, item in enumerate(models):
-                if not isinstance(item, tuple):
-                    raise api._InvalidOption(
-                        "models",
-                        f"cannot mix (name, spec) tuples and model instances at index {index}; "
-                        "use explicit (name, spec) aliases for all entries",
-                    )
-                if len(item) != 2:
-                    raise api._InvalidOption(
-                        "models",
-                        f"expected (name, spec) tuple at index {index}, e.g. [('last', Naive())]",
-                    )
-                name, spec = item
-                if not isinstance(name, str):
-                    raise api._InvalidOption("models", f"model name must be a non-empty string, got {name!r}", model=name)
-                if name in result:
-                    raise api._InvalidOption(
-                        "models",
-                        f"duplicate model name {name!r} at index {index}; use explicit unique aliases",
-                        model=name,
-                    )
-                result[name] = spec
-            models = result
-        else:
-            result = {}
-            for index, item in enumerate(models):
-                if isinstance(item, tuple):
-                    raise api._InvalidOption(
-                        "models",
-                        f"cannot mix model instances and (name, spec) tuples at index {index}; "
-                        "pass either all model instances or all (name, spec) tuples",
-                    )
-                if isinstance(item, type):
-                    raise api._InvalidOption(
-                        "models",
-                        f"model spec at index {index} is a class ({item.__name__}); "
-                        f"instantiate it (e.g. {item.__name__}())",
-                        model=item.__name__,
-                    )
-                name = type(item).__name__
-                candidate = api._resolve_candidate(name, item)
-                if candidate is None:
-                    raise api._InvalidOption(
-                        "models",
-                        api._unsupported_spec_message(name, item, index=index),
-                        model=name,
-                    )
-                if name in result:
-                    raise api._InvalidOption(
-                        "models",
-                        f"duplicate model name {name!r} at index {index}; "
-                        f"pass explicit aliases via a dict or list of (name, spec) tuples, "
-                        f"e.g. {{'m1': {name}(...), 'm2': {name}(...)}}",
-                        model=name,
-                    )
-                result[name] = deepcopy(candidate.spec)
-            return result
+        result: dict[str, Any] = {}
+        for index, item in enumerate(models):
+            if isinstance(item, tuple):
+                raise core._InvalidOption(
+                    "models",
+                    f"(name, spec) tuple lists are not supported (index {index}); "
+                    "pass an ordered dict mapping instead, e.g. {'last': Naive()}",
+                )
+            if isinstance(item, type):
+                raise core._InvalidOption(
+                    "models",
+                    f"model spec at index {index} is a class ({item.__name__}); "
+                    f"instantiate it (e.g. {item.__name__}())",
+                    model=item.__name__,
+                )
+            name = type(item).__name__
+            candidate = core._resolve_candidate(name, item)
+            if candidate is None:
+                raise core._InvalidOption(
+                    "models",
+                    core._unsupported_spec_message(name, item, index=index),
+                    model=name,
+                )
+            if name in result:
+                raise core._InvalidOption(
+                    "models",
+                    f"duplicate model name {name!r} at index {index}; "
+                    f"pass explicit aliases via a dict, "
+                    f"e.g. {{'m1': {name}(...), 'm2': {name}(...)}}",
+                    model=name,
+                )
+            result[name] = deepcopy(candidate.spec)
+        return result
     if not isinstance(models, dict) or not models:
-        raise api._InvalidOption(
+        raise core._InvalidOption(
             "models",
-            "expected non-empty dict, list of (name, spec) tuples, or list of built-in "
-            "model instances, e.g. {'last': Naive()}, [('last', Naive())], or [Naive()]",
+            "expected non-empty dict or list of built-in model instances, "
+            "e.g. {'last': Naive()} or [Naive()]",
         )
-    candidates = api._validate_models(models)
+    candidates = core._validate_models(models)
     return {c.name: deepcopy(c.spec) for c in candidates}
 
 
-def _short(value):
+def _short(value: Any) -> str:
     if isinstance(value, np.datetime64):
         return np.datetime_as_string(value, unit="auto")
     try:
@@ -179,8 +152,8 @@ def _short(value):
     return text if len(text) <= 60 else text[:57] + "..."
 
 
-def _preview(frame):
-    return frame.head(1).to_string(index=False, max_colwidth=32, max_cols=5)
+def _preview(frame: pd.DataFrame) -> str:
+    return frame.head(1).to_string(index=False, max_colwidth=32, max_cols=6)
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,15 +241,9 @@ def _shared_rank_hint(meta: CalibrationMeta | None) -> str:
 
 @dataclass(frozen=True, repr=False)
 class Prediction:
-    """Single path or unranked candidates. Only single has points."""
+    """Outputs of ``Forecaster.forecast()``: candidate paths and optional diagnostics."""
 
-    mode: str
-    points: pd.DataFrame | None
-    intervals: pd.DataFrame | None
-    future: pd.DataFrame
-    future_intervals: pd.DataFrame | None
-    status: str = "ok"
-    failures: tuple[EntityFailure, ...] = ()
+    candidates: pd.DataFrame
     diagnostics: pd.DataFrame | None = None
 
     @property
@@ -284,59 +251,57 @@ class Prediction:
         """Read-only conformal rank-resolution metadata; ``None`` without calibration."""
         return getattr(self, "_calibration_meta", None)
 
-    def __repr__(self):
-        count = self.future.unique_id.nunique()
-        header = f"{self.status} {count}/{count} {self.mode} h={len(self.future)//max(1,count)}"
+    def __repr__(self) -> str:
+        n_entities = self.candidates["unique_id"].nunique()
+        n_models = self.candidates["model"].nunique()
+        horizon = len(self.candidates) // max(1, n_entities * n_models)
         diag = "" if self.diagnostics is None else " | diagnostics"
         hint = _shared_rank_hint(self.calibration_meta)
-        if self.points is None:
-            return f"{header} (no selected path; points=None)\n{_preview(self.future)}\n→ future | future_intervals{diag}{hint}"
-        bounds = "None" if self.intervals is None else self.intervals.level.unique().tolist()
-        return f"{header} levels={_short(bounds)}\n{_preview(self.points)}\n→ points | intervals | future | future_intervals{diag}{hint}"
+        return (
+            f"Prediction {n_entities} entities × {n_models} models h={horizon}\n"
+            f"{_preview(self.candidates)}\n"
+            f"→ candidates{diag}{hint}"
+        )
 
 
 @dataclass(frozen=True, repr=False)
 class Evaluation:
-    """Expanding-window evidence; scores.selected marks the backtest winner."""
+    """Outputs of ``Forecaster.backtest()``: per-window history and model scores."""
 
-    status: str
-    failures: tuple[EntityFailure, ...]
     history: pd.DataFrame
-    history_intervals: pd.DataFrame | None
     scores: pd.DataFrame
     metric: str
     score_unit: str
     backtest_h: int
-    n_windows: int
-    step_size: int
+    windows: int
+    step: int
 
     @property
     def overlap(self) -> bool:
-        return self.n_windows > 1 and self.step_size < self.backtest_h
+        return self.windows > 1 and self.step < self.backtest_h
 
     @property
     def calibration_meta(self) -> CalibrationMeta | None:
         """Read-only conformal rank-resolution metadata; ``None`` without calibration."""
         return getattr(self, "_calibration_meta", None)
 
-    def _header(self):
-        count = self.scores.unique_id.nunique()
-        bad = len(self.failures)
-        lines = [f"{self.status} {count}/{count+bad}  {bad} failed"]
-        if bad:
-            e = self.failures[0]
-            detail = " ".join(f"{k}={_short(v)}" for k, v in e.context.items() if k != "entity_id")
-            lines.append(f"{_short(e.entity_id)} {e.code} {detail}")
-            lines.append("→ check source and resubmit full batch")
-        n = self.n_windows * (self.backtest_h if self.score_unit == "point" else 1)
+    def _header(self) -> str:
+        count = self.scores["unique_id"].nunique()
+        n = self.windows * (self.backtest_h if self.score_unit == "point" else 1)
         samples = f" n={_short(n)}" if count else ""
-        lines.append(f"{self.metric.upper()} {self.score_unit}{samples} "
-                     f"span={_short(self.backtest_h)} step={_short(self.step_size)} overlap={self.overlap}")
-        return "\n".join(lines)
+        return (
+            f"{self.metric.upper()} {self.score_unit}{samples} "
+            f"span={_short(self.backtest_h)} step={_short(self.step)} overlap={self.overlap}"
+        )
 
-    def __repr__(self):
+    def __repr__(self) -> str:
+        count = self.scores["unique_id"].nunique()
         hint = _shared_rank_hint(self.calibration_meta)
-        return f"{self._header()}\n{_preview(self.scores)}\n→ scores | history | history_intervals{hint}"
+        return (
+            f"Evaluation {count} entities | {self._header()}\n"
+            f"{_preview(self.scores)}\n"
+            f"→ scores | history{hint}"
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -376,18 +341,17 @@ class _ReselectState:
     status: str
     failures: tuple[EntityFailure, ...]
     model_names: tuple[str, ...]
+    levels: tuple[int, ...] | None
     horizon: int
     backtest_h: int
-    n_windows: int
-    step_size: int
+    windows: int
+    step: int
     entity_ids: tuple[str | int, ...]
     uid_dtype: Any
     model_dtype: Any
     ds_dtype: Any
     history: _TableSnapshot
-    future: _TableSnapshot
-    history_intervals: _TableSnapshot | None
-    future_intervals: _TableSnapshot | None
+    candidates: _TableSnapshot
     cache_report: CacheReport | None = None
     diagnostics: _TableSnapshot | None = None
     calibration_meta: CalibrationMeta | None = None
@@ -443,12 +407,11 @@ def _attach_reselect(selection: Selection, state: _ReselectState) -> Selection:
 def _reselect(state: _ReselectState, *, score_unit: str, metric: str) -> Selection:
     window_total = score_unit == "window_total"
     history = _materialize_table(state.history)
-    future = _materialize_table(state.future)
-    history_intervals = _materialize_table(state.history_intervals)
-    future_intervals = _materialize_table(state.future_intervals)
+    candidates = _materialize_table(state.candidates)
     diagnostics = _materialize_table(state.diagnostics)
-    assert history is not None and future is not None
+    assert history is not None and candidates is not None
 
+    lv_cols = list(core._level_columns(state.levels))
     if not state.entity_ids:
         scores = pd.DataFrame({
             "unique_id": pd.Series([], dtype=state.uid_dtype),
@@ -457,40 +420,43 @@ def _reselect(state: _ReselectState, *, score_unit: str, metric: str) -> Selecti
             metric: pd.Series([], dtype="float64"),
             "selected": pd.Series([], dtype="bool"),
         })
-        points = pd.DataFrame({
+        fc_data: dict[str, Any] = {
             "unique_id": pd.Series([], dtype=state.uid_dtype),
             "ds": pd.Series(np.array([], dtype=state.ds_dtype), dtype=state.ds_dtype),
-            "model": pd.Series([], dtype=state.model_dtype),
-            "y_hat": pd.Series([], dtype="float64"),
-        })
+            "forecast": pd.Series([], dtype="float64"),
+        }
+        for col in lv_cols:
+            fc_data[col] = pd.Series([], dtype="float64")
+        fc_data["model"] = pd.Series([], dtype=state.model_dtype)
+        forecast = pd.DataFrame(fc_data)
         summary = pd.DataFrame({
             "unique_id": pd.Series([], dtype=state.uid_dtype),
             "model": pd.Series([], dtype=state.model_dtype),
             "total": pd.Series([], dtype="float64"),
         })
-        intervals = _materialize_table(state.future_intervals)
         return _attach_reselect(
             Selection(
+                history=history, scores=scores, metric=metric, score_unit=score_unit,
+                backtest_h=state.backtest_h, windows=state.windows, step=state.step,
                 status=state.status, failures=_copy_failures(state.failures),
-                history=history, history_intervals=history_intervals, scores=scores,
-                metric=metric, score_unit=score_unit, backtest_h=state.backtest_h,
-                n_windows=state.n_windows, step_size=state.step_size,
-                points=points, intervals=intervals, future=future,
-                future_intervals=future_intervals, summary=summary,
+                forecast=forecast, candidates=candidates, summary=summary,
                 diagnostics=diagnostics,
             ),
             state,
         )
 
     bh = state.backtest_h
-    per_entity = state.n_windows * bh
+    n_models = len(state.model_names)
+    per_win = bh * n_models
+    per_entity = state.windows * per_win
     hist_cutoff = state.history.arrays["cutoff"]
     hist_ds = state.history.arrays["ds"]
     hist_y = state.history.arrays["y"]
-    hist_preds = {name: state.history.arrays[name] for name in state.model_names}
-    fut_preds = {name: state.future.arrays[name] for name in state.model_names}
+    hist_fc = state.history.arrays["forecast"]
+    cand_fc = state.candidates.arrays["forecast"]
     assert isinstance(hist_cutoff, np.ndarray) and isinstance(hist_ds, np.ndarray)
-    assert isinstance(hist_y, np.ndarray)
+    assert isinstance(hist_y, np.ndarray) and isinstance(hist_fc, np.ndarray)
+    assert isinstance(cand_fc, np.ndarray)
 
     score_entities: list[str | int] = []
     score_models: list[str] = []
@@ -503,29 +469,29 @@ def _reselect(state: _ReselectState, *, score_unit: str, metric: str) -> Selecti
         sample_keys: list[Any] = []
         actuals: list[float] = []
         cand_pairs: dict[str, list[tuple[Any, float]]] = {name: [] for name in state.model_names}
-        for w in range(state.n_windows):
-            start = base + w * bh
-            stop = start + bh
-            target_y = hist_y[start:stop]
+        for w in range(state.windows):
+            start = base + w * per_win
+            stop = start + per_win
+            target_y = hist_y[start:stop:n_models]
             if window_total:
-                cutoff = api._time_at(hist_cutoff, start)
+                cutoff = core._time_at(hist_cutoff, start)
                 sample_keys.append(cutoff)
-                actuals.append(api._total(target_y, bh, entity_id, None, cutoff, "actual_total"))
-                for name in state.model_names:
-                    preds = hist_preds[name][start:stop]
-                    total = api._total(preds, bh, entity_id, name, cutoff, "prediction_total")
+                actuals.append(core._total(target_y, bh, entity_id, None, cutoff, "actual_total"))
+                for m_idx, name in enumerate(state.model_names):
+                    preds = hist_fc[start + m_idx : stop : n_models]
+                    total = core._total(preds, bh, entity_id, name, cutoff, "prediction_total")
                     cand_pairs[name].append((cutoff, total))
             else:
-                target_ds = hist_ds[start:stop]
+                target_ds = hist_ds[start:stop:n_models]
                 cutoff_raw = hist_cutoff[start]
                 win_keys = [(cutoff_raw, t) for t in target_ds]
                 sample_keys.extend(win_keys)
                 actuals.extend(target_y.tolist())
-                for name in state.model_names:
-                    preds = hist_preds[name][start:stop]
+                for m_idx, name in enumerate(state.model_names):
+                    preds = hist_fc[start + m_idx : stop : n_models]
                     cand_pairs[name].extend(zip(win_keys, preds.tolist(), strict=True))
 
-        selection = api._evaluate_entity(
+        selection = core._evaluate_entity(
             entity_id, sample_keys, actuals, cand_pairs,
             model_names=state.model_names, metric=metric, window_total=window_total,
         )
@@ -536,20 +502,23 @@ def _reselect(state: _ReselectState, *, score_unit: str, metric: str) -> Selecti
             score_values.append(getattr(item, metric))
             score_selected.append(item.selected)
 
-    winners = api._winners({
+    winners = core._winners({
         "unique_id": score_entities,
         "model": score_models,
         "selected": score_selected,
     })
+    model_index = {name: idx for idx, name in enumerate(state.model_names)}
     summary_models: list[str] = []
     summary_totals: list[float] = []
+    cand_per_entity = state.horizon * n_models
     for i, entity_id in enumerate(state.entity_ids):
         winner = winners[entity_id]
-        start = i * state.horizon
-        preds = fut_preds[winner][start : start + state.horizon]
+        c_start = i * cand_per_entity
+        c_stop = c_start + cand_per_entity
+        preds = cand_fc[c_start + model_index[winner] : c_stop : n_models]
         # The last backtest window ends at the final observation, even for overlapping windows.
-        last_time = api._time_at(hist_ds, (i + 1) * per_entity - 1)
-        total = api._total(preds, state.horizon, entity_id, winner, last_time, "future_total")
+        last_time = core._time_at(hist_ds, (i + 1) * per_entity - 1)
+        total = core._total(preds, state.horizon, entity_id, winner, last_time, "future_total")
         summary_models.append(winner)
         summary_totals.append(total)
 
@@ -560,25 +529,8 @@ def _reselect(state: _ReselectState, *, score_unit: str, metric: str) -> Selecti
         metric: np.asarray(score_values, dtype=np.float64),
         "selected": np.asarray(score_selected, dtype=bool),
     })
-    fut_uids = state.future.arrays["unique_id"]
-    fut_ds = state.future.arrays["ds"]
-    assert isinstance(fut_ds, np.ndarray)
-    names = [winners[uid] for uid in fut_uids]
-    y_hat = np.fromiter(
-        (fut_preds[name][idx] for idx, name in enumerate(names)),
-        dtype=np.float64,
-        count=len(names),
-    )
-    points = pd.DataFrame({
-        "unique_id": pd.Series(list(fut_uids), dtype=state.uid_dtype),
-        "ds": pd.Series(fut_ds.copy(), dtype=state.ds_dtype),
-        "model": pd.Series(names, dtype=state.model_dtype),
-        "y_hat": y_hat,
-    })
-    intervals = (
-        api._build_selected_intervals(future_intervals, winners)
-        if future_intervals is not None
-        else None
+    forecast = core._project_forecast(
+        candidates, winners, state.entity_ids, state.model_names, state.levels, state.horizon
     )
     summary = pd.DataFrame({
         "unique_id": pd.Series(list(state.entity_ids), dtype=state.uid_dtype),
@@ -587,12 +539,10 @@ def _reselect(state: _ReselectState, *, score_unit: str, metric: str) -> Selecti
     })
     return _attach_reselect(
         Selection(
+            history=history, scores=scores, metric=metric, score_unit=score_unit,
+            backtest_h=state.backtest_h, windows=state.windows, step=state.step,
             status=state.status, failures=_copy_failures(state.failures),
-            history=history, history_intervals=history_intervals, scores=scores,
-            metric=metric, score_unit=score_unit, backtest_h=state.backtest_h,
-            n_windows=state.n_windows, step_size=state.step_size,
-            points=points, intervals=intervals, future=future,
-            future_intervals=future_intervals, summary=summary,
+            forecast=forecast, candidates=candidates, summary=summary,
             diagnostics=diagnostics,
         ),
         state,
@@ -601,14 +551,13 @@ def _reselect(state: _ReselectState, *, score_unit: str, metric: str) -> Selecti
 
 @dataclass(frozen=True, repr=False)
 class Selection(Evaluation):
-    """Adopted points and intervals for successful entities only."""
+    """Outputs of ``Forecaster.select()`` and ``session.update()``."""
 
-    points: pd.DataFrame
-    intervals: pd.DataFrame | None
-    future: pd.DataFrame
-    future_intervals: pd.DataFrame | None
+    status: str
+    failures: tuple[EntityFailure, ...]
+    forecast: pd.DataFrame
+    candidates: pd.DataFrame
     summary: pd.DataFrame
-    mode: str = "selected"
     diagnostics: pd.DataFrame | None = None
 
     @property
@@ -626,7 +575,7 @@ class Selection(Evaluation):
         score_unit: str = _UNSET,
         metric: str = _UNSET,
     ) -> Selection:
-        """Re-score and re-select using stored backtest and future forecasts without refitting.
+        """Re-score and re-select using stored backtest and candidate forecasts without refitting.
 
         Parameters
         ----------
@@ -643,7 +592,8 @@ class Selection(Evaluation):
         Selection
             Independent ``Selection`` sharing the read-only snapshot, supporting
             further ``reselect()`` calls without accumulating copies. Preserves
-            ``status`` and ``failures`` without retrying failed entities.
+            ``status``, ``failures``, ``cache_report``, ``calibration_meta``, and
+            ``diagnostics`` without retrying failed entities.
 
         Raises
         ------
@@ -651,57 +601,67 @@ class Selection(Evaluation):
             Invalid options, ``window_total`` with ``backtest_h != h``, or
             rescoring / ``future_total`` failure (never silently drops entities).
         RuntimeError
-            Called on a ``Selection`` not created by ``Forecaster.select_forecast``
+            Called on a ``Selection`` not created by ``Forecaster.select``
             or ``Forecaster.session().update``.
         """
         state = getattr(self, "_reselect_state", None)
         if state is None:
             raise RuntimeError(
                 "reselect is only available on Selection objects returned by "
-                "Forecaster.select_forecast or Forecaster.session().update"
+                "Forecaster.select or Forecaster.session().update"
             )
         with _boundary():
             unit = self.score_unit if score_unit is _UNSET else _score_unit(score_unit)
-            eff_metric = self.metric if metric is _UNSET else api._validate_metric(metric)
+            eff_metric = self.metric if metric is _UNSET else core._validate_metric(metric)
             if unit == "window_total" and state.horizon != state.backtest_h:
-                raise api._InvalidOption("backtest_h", "window_total requires backtest_h == h")
+                raise core._InvalidOption("backtest_h", "window_total requires backtest_h == h")
             return _reselect(state, score_unit=unit, metric=eff_metric)
 
-    def __repr__(self):
-        preview = "no deliverable rows" if self.points.empty else _preview(self.summary)
-        intervals = "intervals=None" if self.intervals is None else "intervals"
-        horizon = "" if self.points.empty else f" h={len(self.points)//self.points.unique_id.nunique()}"
+    def __repr__(self) -> str:
+        count = self.scores["unique_id"].nunique()
+        bad = len(self.failures)
+        lines = [f"{self.status} {count}/{count + bad}  {bad} failed"]
+        if bad:
+            e = self.failures[0]
+            detail = " ".join(f"{k}={_short(v)}" for k, v in e.context.items() if k != "entity_id")
+            lines.append(f"{_short(e.entity_id)} {e.code} {detail}")
+            lines.append("→ check source and resubmit full batch")
+        horizon = "" if self.forecast.empty else f" h={len(self.forecast) // self.forecast['unique_id'].nunique()}"
+        lines.append(f"{self._header()}{horizon}")
+        preview = "no deliverable rows" if self.forecast.empty else _preview(self.summary)
         diag = "" if self.diagnostics is None else " | diagnostics"
         hint = _shared_rank_hint(self.calibration_meta)
-        return (f"{self._header()}{horizon}\n{preview}\n→ summary | points | {intervals}\n"
-                f"audit → failures | scores | history | history_intervals | future | future_intervals{diag}{hint}")
+        return (
+            f"{'\n'.join(lines)}\n{preview}\n"
+            f"→ summary | forecast | candidates\n"
+            f"audit → failures | scores | history{diag}{hint}"
+        )
 
 
-def _empty_result(df, freq, models, metric, bounded, include_diagnostics=False):
-    """Same columns as the core when isolation leaves no successful series."""
-    uid = "str" if isinstance(df.unique_id.iloc[0], str) else "int64"
-    time = "int64" if freq == 1 else df.ds.dtype
+def _empty_result(
+    df: pd.DataFrame,
+    freq: int | str,
+    metric: str,
+    levels: tuple[int, ...] | None,
+    include_diagnostics: bool = False,
+) -> core._SelectionTables:
+    """Exact column order and dtypes when isolation leaves no successful series."""
+    uid = "str" if isinstance(df["unique_id"].iloc[0], str) else "int64"
+    time = "int64" if freq == 1 else df["ds"].dtype
     types = dict(unique_id=uid, ds=time, cutoff=time, step="int64", model="str",
-                 structure="str", level="int64", n="int64", selected="bool")
+                 structure="str", n="int64", selected="bool")
 
-    def table(*columns):
+    def table(*columns: str) -> pd.DataFrame:
         return pd.DataFrame({c: pd.Series(dtype=types.get(c, "float64")) for c in columns})
 
-    def intervals():
-        if bounded:
-            return table("unique_id", "cutoff", "ds", "step", "model", "level", "lower", "upper")
-        return None
-
-    # Candidate columns are always floats, even for aliases like "level".
-    values = {name: pd.Series(dtype="float64") for name in models}
-    return api._Summarized(
+    lv_cols = core._level_columns(levels)
+    return core._SelectionTables(
+        history=table("unique_id", "cutoff", "ds", "step", "y", "model", "forecast", *lv_cols),
+        scores=table("unique_id", "model", "n", metric, "selected"),
+        candidates=table("unique_id", "ds", "step", "model", "forecast", *lv_cols),
+        forecast=table("unique_id", "ds", "forecast", *lv_cols, "model"),
         summary=table("unique_id", "model", "total"),
         diagnostics=table("unique_id", "model", "structure", "aicc") if include_diagnostics else None,
-        history=pd.concat([table("unique_id", "cutoff", "ds", "step", "y"), pd.DataFrame(values)], axis=1),
-        scores=table("unique_id", "model", "n", metric, "selected"),
-        future=pd.concat([table("unique_id", "ds"), pd.DataFrame(values)], axis=1),
-        selected=table("unique_id", "ds", "model", "y_hat"),
-        history_intervals=intervals(), future_intervals=intervals(), selected_intervals=intervals(),
     )
 
 
@@ -711,53 +671,45 @@ class Forecaster:
 
     Parameters
     ----------
-    models : dict, list of (name, spec) tuples, or list of built-in model instances
-        Nonempty ordered candidates. Bare model lists are auto-named by class
+    models : dict or list of built-in model instances
+        Non-empty ordered candidates. Bare model lists are auto-named by class
         name (e.g. ``[Naive(), SeasonalNaive(7)]``); duplicate names require
-        explicit aliases via a dict or ``(name, spec)`` tuples. Mixing styles,
-        classes, or non-built-in objects is rejected. Exact score ties favor
-        earlier entries.
+        explicit aliases via a ``dict`` mapping (e.g.
+        ``{'m1': Naive(), 'm2': Naive()}``). Tuple lists, classes, and
+        non-built-in objects are rejected. Exact score ties favor earlier
+        entries.
     freq : 1, "1", or {"D", "h", "ME", "W-MON".."W-SUN"}
-        Integer periods (1 or "1", normalized to 1) or timezone-naive calendar dates.
-        Integer periods are not calendar dates; use "D" for daily CSV dates.
+        Integer periods (1 or "1", normalized to 1) or timezone-naive calendar
+        dates. Integer periods are not calendar dates; use "D" for daily CSV
+        dates.
 
     Returns
     -------
     Forecaster
-        Read-only configuration snapshot; every call uses a fresh complete table.
+        Read-only configuration snapshot; every call uses a fresh complete table
+        or local UTF-8 CSV file path.
 
     Raises
     ------
     ForecastError
-        Invalid frequency, unsupported candidate or conflicting alias.
+        Invalid frequency, unsupported candidate, or conflicting alias.
 
     Methods
     -------
-    read_csv
-        Load a local UTF-8 (optional BOM) three-column CSV using ``self.freq``.
     forecast
-        Future paths, with optional intervals.
+        Future candidate paths, with optional native or calibrated intervals.
     backtest
-        Historical forecasts and scores.
-    select_forecast
-        One adopted future path per entity, strict by default.
+        Historical expanding-window forecasts and scores.
+    select
+        Backtest, select one winner per entity, and return final + candidate paths.
     session
-        Explicit serial updates of full snapshots, always with isolation.
-
-    Examples
-    --------
-    >>> from batchforecast import Forecaster, Naive
-    >>> import pandas as pd
-    >>> df = pd.DataFrame(dict(unique_id=["A"]*4, ds=[1,2,3,4], y=[1,2,1,2]))
-    >>> fc = Forecaster(models={"last": Naive()}, freq=1)
-    >>> fc.forecast(df, h=2).points.y_hat.tolist()
-    [2.0, 2.0]
+        Explicit serial updates of full snapshots, always with per-entity isolation.
     """
 
     _specs: dict[str, Any]
     freq: int | str
 
-    def __init__(self, *, models: dict | list[tuple[str, Any]] | list[Any], freq: int | str):
+    def __init__(self, *, models: dict[str, Any] | list[Any], freq: int | str):
         with _boundary():
             object.__setattr__(self, "_specs", _models(models))
             object.__setattr__(self, "freq", validate_freq(freq))
@@ -767,367 +719,281 @@ class Forecaster:
         """Detached read-only mapping in tie-breaking order."""
         return MappingProxyType(deepcopy(self._specs))
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"Forecaster(models={self._specs!r}, freq={self.freq!r})"
 
-    def read_csv(self, path: str | os.PathLike[str]) -> pd.DataFrame:
-        """Read a local UTF-8 (optional BOM) standard three-column CSV using ``self.freq``.
-
-        Accepts ``str`` or ``pathlib.Path`` (including ``~``). Preserves
-        ``unique_id`` verbatim as strings (e.g. ``"001"``, ``"NA"``), parses
-        ``ds`` as strict ``int64`` periods for ``freq=1`` or timezone-naive
-        ISO dates/datetimes (``datetime64[us]``) for calendar frequencies, and
-        validates finite numeric ``y``. Rejects missing/permission/encoding
-        errors, malformed rows, wrong columns, blank lines, and invalid values
-        without dropping rows, filling zeros, or silently rounding.
-
-        Timeline checks (missing/duplicate periods, cutoff, roster, history
-        length, and model constraints) run later in ``forecast``, ``backtest``,
-        ``select_forecast``, or ``session`` so isolation and ``expected_ids``
-        contracts are not bypassed.
-
-        Raises
-        ------
-        ForecastError
-            File access, encoding, CSV structure, or cell validation error
-            with ``code``, ``stage``, ``context`` (no raw row or private path).
-        """
-        return read_csv_table(path, freq=self.freq)
-
-    def forecast(self, df: pd.DataFrame, *, h: int, levels: Sequence[int] | None = None,
-                 calibration_windows: int | None = None,
-                 include_diagnostics: bool = False) -> Prediction:
-        """Forecast without ranking; adding intervals never changes the point access path.
+    def forecast(
+        self,
+        data: _Data,
+        *,
+        h: int,
+        levels: Sequence[int] | None = None,
+        calibration_windows: int | None = None,
+        include_diagnostics: bool = False,
+    ) -> Prediction:
+        """Forecast all candidates without ranking.
 
         Parameters
         ----------
-        df : DataFrame
-            Exactly unique_id, ds, y; one row per entity and period.
+        data : str, pathlib.Path, or pandas.DataFrame
+            Local UTF-8 three-column CSV path or DataFrame with exact columns
+            ``unique_id``, ``ds``, ``y``.
         h : int
-            Positive future length.
+            Positive future horizon.
         levels : sequence of int, optional
-            Distinct percentages 1..99; native unless calibrated.
+            Distinct percentages in 1..99; native unless calibrated.
         calibration_windows : int, optional
-            At least two past windows; requires levels.
+            At least two past windows; requires ``levels``.
         include_diagnostics : bool, default False
-            Strictly boolean. When True, populate ``Prediction.diagnostics``
-            with future-fit structure and in-sample AICc for AutoETS and
-            AutoARIMA candidates (empty table with matching schema when none).
+            Strictly boolean. When ``True``, populate ``Prediction.diagnostics``
+            with future-fit structure and in-sample AICc for ``AutoETS`` and
+            ``AutoARIMA`` candidates.
 
         Returns
         -------
         Prediction
-            Single: read points and intervals (None if omitted). Multiple:
-            points and intervals are None; read future and future_intervals.
-            ``diagnostics`` is a DataFrame when requested, else None.
-
-        Raises
-        ------
-        ForecastError
-            Invalid options, input or expected numerical failure, including
-            unsupported native intervals for non-native baseline models.
-
-        Examples
-        --------
-        >>> import pandas as pd
-        >>> from batchforecast import Forecaster, Naive
-        >>> df = pd.DataFrame(dict(unique_id=["A"]*3, ds=[1,2,3], y=[2,3,4]))
-        >>> fc = Forecaster(models={"last": Naive()}, freq=1)
-        >>> fc.forecast(df, h=1, levels=[90]).points.y_hat.tolist()
-        [4.0]
+            Read ``.candidates`` (``unique_id, ds, step, model, forecast,
+            [lower_L, upper_L, ...]``), optional ``.diagnostics``, and read-only
+            ``.calibration_meta``.
         """
         with _boundary():
-            future, bounds, diagnostics, cal_spec = api._forecast(
-                df, models=self._specs, freq=self.freq, h=h, levels=levels,
-                calibration_windows=calibration_windows,
-                include_diagnostics=include_diagnostics,
+            horizon = core._validate_positive_int(h, "h")
+            sorted_levels = core._validate_levels(levels)
+            cal_windows = core._validate_calibration_windows(calibration_windows, sorted_levels)
+            model_items = core._validate_models(self._specs)
+            core._validate_native_support(model_items, sorted_levels, cal_windows)
+            include_diag = core._validate_include_diagnostics(include_diagnostics)
+            frame = _load_data(data, freq=self.freq)
+            candidates, diagnostics, cal_spec = core._forecast(
+                frame, models=self._specs, freq=self.freq, h=horizon,
+                levels=sorted_levels, calibration_windows=cal_windows,
+                include_diagnostics=include_diag,
             )
-        meta = _calibration_meta_from_spec(cal_spec)
-        if len(self._specs) > 1:
-            return _attach_calibration_meta(
-                Prediction("candidates", None, None, future, bounds, diagnostics=diagnostics), meta
-            )
-        name, = self._specs
-        points = future.rename(columns={name: "y_hat"})
-        points.insert(2, "model", name)
         return _attach_calibration_meta(
-            Prediction("single", points, bounds, future, bounds, diagnostics=diagnostics), meta
+            Prediction(candidates=candidates, diagnostics=diagnostics),
+            _calibration_meta_from_spec(cal_spec),
         )
 
-    def backtest(self, df: pd.DataFrame, *, h: int, n_windows: int = _UNSET, step_size: int = _UNSET,
-                 metric: str = "mae", levels: Sequence[int] | None = None,
-                 calibration_windows: int | None = None, score_unit: str = "point") -> Evaluation:
+    def backtest(
+        self,
+        data: _Data,
+        *,
+        h: int,
+        windows: int = _DEFAULT_WINDOWS,
+        step: int = _UNSET,
+        metric: str = "mae",
+        score_unit: str = "point",
+        levels: Sequence[int] | None = None,
+        calibration_windows: int | None = None,
+    ) -> Evaluation:
         """Score expanding-window forecasts without producing future rows.
 
         Parameters
         ----------
-        df : DataFrame
-            Complete unique_id, ds, y table.
+        data : str, pathlib.Path, or pandas.DataFrame
+            Local UTF-8 three-column CSV path or DataFrame.
         h : int
-            Positive window length.
-        n_windows : int, optional
-            Number of backtest windows (default 4). Explicit None/bool is rejected.
-        step_size : int, optional
-            Stride between window origins. When both n_windows and step_size are
-            omitted, defaults to h (non-overlapping windows). When n_windows is
-            given explicitly and step_size is omitted, defaults to 1 for
-            compatibility. Explicit None/bool is rejected.
-        metric : {"mae", "mse"}
-            Equal weight per sample, exact ties in configuration order.
-        score_unit : {"point", "window_total"}
-            Score h points per window (default) or one pair of sums per
-            window. Overlapping origins count separately. History stays
-            pointwise. Totals use math.fsum; intermediate overflow fails.
+            Positive backtest horizon per window.
+        windows : int, default 4
+            Number of backtest windows. Explicit ``None`` or bool is rejected.
+        step : int, optional
+            Stride between window origins. Defaults to ``h`` (non-overlapping
+            windows), regardless of whether ``windows`` is passed explicitly.
+            Explicit ``None`` or bool is rejected.
+        metric : {"mae", "mse"}, default "mae"
+            Equal weight per sample; exact ties follow candidate order.
+        score_unit : {"point", "window_total"}, default "point"
+            Score ``h`` points per window or one sum pair per window.
         levels, calibration_windows : optional
-            As in forecast, applied at each origin.
+            As in ``forecast()``, applied at each origin.
 
         Returns
         -------
         Evaluation
-            Read scores, history and optional history_intervals.
-
-        Raises
-        ------
-        ForecastError
-            Invalid request, insufficient history or expected computation failure.
-
-        Examples
-        --------
-        >>> import pandas as pd
-        >>> from batchforecast import Forecaster, Naive
-        >>> df = pd.DataFrame(dict(unique_id=["A"]*3, ds=[1,2,3], y=[2,3,4]))
-        >>> fc = Forecaster(models={"last": Naive()}, freq=1)
-        >>> fc.backtest(df, h=1, n_windows=2).scores.mae.tolist()
-        [1.0]
+            Read ``.history``, ``.scores``, and read-only ``.overlap`` /
+            ``.calibration_meta``.
         """
         with _boundary():
+            horizon = core._validate_positive_int(h, "h")
+            eff_windows = core._validate_positive_int(windows, "windows")
+            eff_step = _resolve_step(horizon, step)
+            step_val = core._validate_positive_int(eff_step, "step")
+            eff_metric = core._validate_metric(metric)
             unit = _score_unit(score_unit)
-            eff_n, eff_step = _resolve_windows(h, n_windows, step_size)
-            result, cal_spec = api._backtest_with_spec(
-                df, models=self._specs, freq=self.freq, h=h, n_windows=eff_n,
-                step_size=eff_step, metric=metric, levels=levels,
-                calibration_windows=calibration_windows, score_unit=unit,
+            sorted_levels = core._validate_levels(levels)
+            cal_windows = core._validate_calibration_windows(calibration_windows, sorted_levels)
+            model_items = core._validate_models(self._specs)
+            core._validate_native_support(model_items, sorted_levels, cal_windows)
+            frame = _load_data(data, freq=self.freq)
+            history, scores, cal_spec = core._backtest(
+                frame, models=self._specs, freq=self.freq, h=horizon,
+                windows=eff_windows, step=step_val, metric=eff_metric,
+                levels=sorted_levels, calibration_windows=cal_windows,
+                score_unit=unit,
             )
         return _attach_calibration_meta(
-            Evaluation("ok", (), result.history, result.history_intervals, result.scores,
-                       metric, unit, int(h), int(eff_n), int(eff_step)),
+            Evaluation(
+                history=history, scores=scores, metric=eff_metric,
+                score_unit=unit, backtest_h=horizon,
+                windows=eff_windows, step=step_val,
+            ),
             _calibration_meta_from_spec(cal_spec),
         )
 
-    def select_forecast(self, df: pd.DataFrame, *, h: int, n_windows: int = _UNSET, step_size: int = _UNSET,
-                        backtest_h: int | None = None, metric: str = "mae",
-                        levels: Sequence[int] | None = None, calibration_windows: int | None = None,
-                        expected_cutoff: int | pd.Timestamp | None = None,
-                        errors: str = "raise", expected_ids: _IDs | None = None,
-                        score_unit: str = "point",
-                        include_diagnostics: bool = False) -> Selection:
-        """Select one path per entity; any failure blocks delivery by default.
+    def select(
+        self,
+        data: _Data,
+        *,
+        h: int,
+        windows: int = _DEFAULT_WINDOWS,
+        step: int = _UNSET,
+        backtest_h: int | None = None,
+        metric: str = "mae",
+        score_unit: str = "point",
+        levels: Sequence[int] | None = None,
+        calibration_windows: int | None = None,
+        include_diagnostics: bool = False,
+        expected_ids: _IDs | None = None,
+        expected_cutoff: int | pd.Timestamp | None = None,
+        errors: str = "raise",
+    ) -> Selection:
+        """Backtest, select one winner per entity, and forecast ``h`` future steps.
 
         Parameters
         ----------
-        df : DataFrame
-            Complete unique_id, ds, y table.
+        data : str, pathlib.Path, or pandas.DataFrame
+            Local UTF-8 three-column CSV path or DataFrame.
         h : int
-            Positive future length.
-        n_windows : int, optional
-            Number of backtest windows (default 4). Explicit None/bool is rejected.
-            Never shrunk silently when history is short; reduce n_windows or add data.
-        step_size : int, optional
-            Stride between window origins. When both n_windows and step_size are
-            omitted, defaults to backtest_h (which defaults to h), giving
-            non-overlapping windows. When n_windows is passed explicitly and
-            step_size is omitted, defaults to 1 for compatibility. Explicit
-            None/bool is rejected.
+            Positive future horizon.
+        windows : int, default 4
+            Number of backtest windows. Never shrunk silently when history is
+            short; reduce ``windows`` or add history.
+        step : int, optional
+            Stride between window origins. Defaults to ``backtest_h`` (which
+            defaults to ``h``), regardless of whether ``windows`` is passed
+            explicitly.
         backtest_h : int, optional
-            Backtest horizon per window; defaults to h.
-        metric : {"mae", "mse"}
-            Minimum mean loss wins, exact ties in configuration order.
-        score_unit : {"point", "window_total"}
-            Score each forecast point (default) or each window's predicted
-            vs observed total (requires backtest_h == h). No deduplication
-            across origins. As in backtest, sums use math.fsum.
+            Backtest horizon per window; defaults to ``h``.
+        metric : {"mae", "mse"}, default "mae"
+            Minimum mean loss wins; exact ties follow candidate order.
+        score_unit : {"point", "window_total"}, default "point"
+            Score each point (default) or each window's total (requires
+            ``backtest_h == h``).
         levels, calibration_windows : optional
-            As in forecast. Points and bounds come from the same winner.
-        expected_cutoff : int or timezone-naive pandas.Timestamp, optional
-            Require this last observation time for each present entity.
-        errors : {"raise", "isolate"}
-            Opt into per-entity isolation; global errors still raise.
-        expected_ids : ordered sequence of str or int, optional
-            Nonempty independent roster, unique nonempty strings or int64 IDs.
-            Without it, absent entities cannot be detected. A mismatch always
-            raises roster_mismatch with sorted missing and extra lists.
+            As in ``forecast()``. Points and bounds come from the same winner.
         include_diagnostics : bool, default False
-            Strictly boolean. When True, populate ``Selection.diagnostics``
-            with future-fit structure and in-sample AICc for succeeded entities'
-            AutoETS and AutoARIMA candidates only (never backtest or inner
-            calibration fits, and never used for model selection).
+            Strictly boolean. Populates ``Selection.diagnostics`` for succeeded
+            entities' ``AutoETS`` and ``AutoARIMA`` future fits only.
+        expected_ids : ordered sequence of str or int, optional
+            Non-empty independent roster. Any mismatch raises ``roster_mismatch``.
+        expected_cutoff : int or timezone-naive pandas.Timestamp, optional
+            Required last observation timestamp for every present entity.
+        errors : {"raise", "isolate"}, default "raise"
+            Opt into per-entity isolation; global errors still raise.
 
         Returns
         -------
         Selection
-            Check status (ok, partial, failed) and failures before publishing
-            summary (unique_id, model, total of h future points), points and
-            pointwise intervals. No aggregate interval. All failed means
-            empty tables. In either mode a winner total overflow fails the
-            entity, even if only an intermediate sum overflows.
-
-        Raises
-        ------
-        ForecastError
-            Invalid request or strict failure. Inspect code, stage and context.
-
-        Examples
-        --------
-        >>> import pandas as pd
-        >>> from batchforecast import ForecastError, Forecaster, Naive
-        >>> df = pd.DataFrame(dict(unique_id=["A"]*5, ds=[1,2,3,4,5], y=[2,3,4,5,6]))
-        >>> fc = Forecaster(models=[Naive()], freq=1)
-        >>> r0 = fc.select_forecast(df, h=1)
-        >>> r0.n_windows, r0.step_size, r0.overlap
-        (4, 1, False)
-        >>> try:
-        ...     fc.select_forecast(df.drop(1), h=1, n_windows=1)
-        ... except ForecastError as e:
-        ...     print(e.code, e.context["time"])
-        missing_time 2
-        >>> fc.select_forecast(df, h=1, n_windows=1).status
-        'ok'
-        >>> from batchforecast import SeasonalNaive
-        >>> fc = Forecaster(models={"last": Naive(), "cycle": SeasonalNaive(3)}, freq=1)
-        >>> x = pd.DataFrame(dict(unique_id="A", ds=range(5), y=[0,6,4,3,3]))
-        >>> fc.select_forecast(x, h=2, n_windows=1).scores.mae.tolist()
-        [1.0, 3.0]
-        >>> r = fc.select_forecast(x, h=2, n_windows=1, score_unit="window_total")
-        >>> r.scores.mae.tolist(), r.summary.model.tolist(), r.summary.total.tolist()
-        ([2.0, 0.0], ['cycle'], [7.0])
+            Check ``.status`` (``"ok"``, ``"partial"``, ``"failed"``) and
+            ``.failures`` before using ``.forecast``, ``.summary``,
+            ``.candidates``, ``.scores``, and ``.history``.
         """
         with _boundary():
             if not isinstance(errors, str) or errors not in ("raise", "isolate"):
-                raise api._InvalidOption("errors", "errors must be 'raise' or 'isolate'")
-            eff_n, eff_step = _resolve_windows(h, n_windows, step_size, backtest_h)
-            options = api._selection_options(
-                models=self._specs, freq=self.freq, h=h, n_windows=eff_n,
-                step_size=eff_step, metric=metric, levels=levels,
+                raise core._InvalidOption("errors", "errors must be 'raise' or 'isolate'")
+            eff_step = _resolve_step(h, step, backtest_h)
+            options = core._selection_options(
+                models=self._specs, freq=self.freq, h=h, windows=windows,
+                step=eff_step, metric=metric, levels=levels,
                 calibration_windows=calibration_windows, backtest_h=backtest_h,
                 expected_cutoff=expected_cutoff, expected_ids=expected_ids,
                 score_unit=_score_unit(score_unit),
                 include_diagnostics=include_diagnostics,
             )
+            frame = _load_data(data, freq=self.freq)
             if errors == "raise":
-                response = SelectForecastBatchResult(api._select_strict(df, options), ())
+                response = _BatchResult(core._select_strict(frame, options), ())
             else:
-                response, _ = _run_batch(df, options)
-        return _selection_view(df, options, response)
+                response, _ = _run_batch(frame, options)
+        return _selection_view(frame, options, response)
 
-    def session(self, *, h: int, n_windows: int = _UNSET, step_size: int = _UNSET,
-                backtest_h: int | None = None, metric: str = "mae",
-                levels: Sequence[int] | None = None, calibration_windows: int | None = None,
-                expected_cutoff: int | pd.Timestamp | None = None,
-                expected_ids: _IDs | None = None, score_unit: str = "point",
-                include_diagnostics: bool = False) -> _ForecastSession:
+    def session(
+        self,
+        *,
+        h: int,
+        windows: int = _DEFAULT_WINDOWS,
+        step: int = _UNSET,
+        backtest_h: int | None = None,
+        metric: str = "mae",
+        score_unit: str = "point",
+        levels: Sequence[int] | None = None,
+        calibration_windows: int | None = None,
+        include_diagnostics: bool = False,
+        expected_ids: _IDs | None = None,
+        expected_cutoff: int | pd.Timestamp | None = None,
+    ) -> _ForecastSession:
         """Create a fixed, isolated session for serial full-snapshot updates.
 
-        Parameters
-        ----------
-        h, n_windows, step_size, backtest_h, metric, levels, calibration_windows
-            As in select_forecast (including default 4 non-overlapping windows
-            when n_windows and step_size are omitted, and step_size=1 when
-            n_windows is passed explicitly). Isolation is mandatory.
-        expected_cutoff : int or timezone-naive pandas.Timestamp, optional
-            Fixed last observation. Create a new session to advance it.
-        expected_ids : ordered sequence of str or int, optional
-            Fixed independent roster. If omitted, absent entities are deleted.
-        score_unit : {"point", "window_total"}
-            As in select_forecast. Start a new session to switch units.
-        include_diagnostics : bool, default False
-            As in select_forecast. Fixed for the session; cache hits reuse
-            stored diagnostics without refitting.
-
-        Returns
-        -------
-        Session
-            update(df) returns Selection. Only the preceding successful
-            entities can be reused. Do not share across processes or threads.
-
-        Raises
-        ------
-        ForecastError
-            Invalid options. On update, global failures (including roster
-            mismatch) do not replace the cache. Never republish an old batch.
-
-        Examples
-        --------
-        >>> import pandas as pd
-        >>> from batchforecast import ForecastError, Forecaster, Naive
-        >>> fc = Forecaster(models={"last": Naive()}, freq=1)
-        >>> s = fc.session(h=1, n_windows=1, expected_ids=["A", "B"])
-        >>> one = pd.DataFrame(dict(unique_id=["A","A"], ds=[1,2], y=[2,3]))
-        >>> try:
-        ...     s.update(one)
-        ... except ForecastError as e:
-        ...     print(e.code, e.context["missing"])
-        roster_mismatch ['B']
-        >>> s.update(pd.concat([one, one.assign(unique_id="B")])).status
-        'ok'
+        Options match ``select()`` with mandatory per-entity isolation.
         """
         with _boundary():
-            eff_n, eff_step = _resolve_windows(h, n_windows, step_size, backtest_h)
-            options = api._selection_options(
-                models=self._specs, freq=self.freq, h=h, n_windows=eff_n,
-                step_size=eff_step, metric=metric, levels=levels,
+            eff_step = _resolve_step(h, step, backtest_h)
+            options = core._selection_options(
+                models=self._specs, freq=self.freq, h=h, windows=windows,
+                step=eff_step, metric=metric, levels=levels,
                 calibration_windows=calibration_windows, backtest_h=backtest_h,
                 expected_cutoff=expected_cutoff, expected_ids=expected_ids,
                 score_unit=_score_unit(score_unit),
                 include_diagnostics=include_diagnostics,
             )
-            return _ForecastSession(SelectForecastSession._from_options(options))
+            return _ForecastSession(_SessionEngine(options))
 
 
 def _selection_view(
-    df, options, batch: SelectForecastBatchResult, cache_report: CacheReport | None = None,
+    df: pd.DataFrame,
+    options: core._SelectionOptions,
+    batch: _BatchResult,
+    cache_report: CacheReport | None = None,
 ) -> Selection:
     r = batch.success
     status = "partial" if batch.failures else "ok"
     if r is None:
         status = "failed"
-        names = [c.name for c in options.model_items]
         r = _empty_result(
-            df, options.freq, names, options.metric, options.levels is not None,
+            df, options.freq, options.metric, options.levels,
             include_diagnostics=options.include_diagnostics,
         )
-    assert isinstance(r, api._Summarized)
     model_names = tuple(c.name for c in options.model_items)
     hist_snap = _snapshot_table(r.history)
-    fut_snap = _snapshot_table(r.future)
-    assert hist_snap is not None and fut_snap is not None
+    cand_snap = _snapshot_table(r.candidates)
+    assert hist_snap is not None and cand_snap is not None
     state = _ReselectState(
         status=status,
         failures=_copy_failures(batch.failures),
         model_names=model_names,
+        levels=options.levels,
         horizon=options.horizon,
         backtest_h=options.window_h,
-        n_windows=options.windows_count,
-        step_size=options.step,
+        windows=options.windows_count,
+        step=options.step,
         entity_ids=tuple(r.summary["unique_id"].tolist()),
         uid_dtype=r.scores["unique_id"].dtype,
         model_dtype=r.scores["model"].dtype,
-        ds_dtype=r.future["ds"].dtype,
+        ds_dtype=r.candidates["ds"].dtype,
         history=hist_snap,
-        future=fut_snap,
-        history_intervals=_snapshot_table(r.history_intervals),
-        future_intervals=_snapshot_table(r.future_intervals),
+        candidates=cand_snap,
         cache_report=cache_report,
         diagnostics=_snapshot_table(r.diagnostics),
         calibration_meta=_calibration_meta(options.cal_windows, options.levels),
     )
     return _attach_reselect(
         Selection(
-            summary=r.summary, score_unit=options.score_unit,
-            status=status, failures=batch.failures, history=r.history,
-            history_intervals=r.history_intervals, scores=r.scores, metric=options.metric,
-            backtest_h=options.window_h, n_windows=options.windows_count, step_size=options.step,
-            points=r.selected, intervals=r.selected_intervals, future=r.future,
-            future_intervals=r.future_intervals, diagnostics=r.diagnostics,
+            history=r.history, scores=r.scores, metric=options.metric,
+            score_unit=options.score_unit, backtest_h=options.window_h,
+            windows=options.windows_count, step=options.step,
+            status=status, failures=batch.failures,
+            forecast=r.forecast, candidates=r.candidates,
+            summary=r.summary, diagnostics=r.diagnostics,
         ),
         state,
     )
@@ -1135,47 +1001,38 @@ def _selection_view(
 
 @dataclass(frozen=True, repr=False, slots=True)
 class _ForecastSession:
-    """Explicit session returned by Forecaster.session; options are fixed."""
+    """Explicit session returned by Forecaster.session(); options are fixed."""
 
-    _engine: SelectForecastSession
+    _engine: _SessionEngine
 
     def __reduce__(self):
         raise TypeError("selection sessions cannot be serialized or copied")
 
-    def update(self, df: pd.DataFrame) -> Selection:
-        """Replace a full snapshot, including when all entities fail.
+    def update(self, data: _Data) -> Selection:
+        """Replace the full snapshot, including when all entities fail.
 
         Parameters
         ----------
-        df : DataFrame
-            Complete unique_id, ds, y table, not a patch.
+        data : str, pathlib.Path, or pandas.DataFrame
+            Complete table or local UTF-8 CSV file path, not a patch.
 
         Returns
         -------
         Selection
-            Check status and failures before publishing only this batch.
+            Check ``.status`` and ``.failures`` before publishing only this batch.
 
         Raises
         ------
         ForecastError
-            Global rejection. Repair and resubmit the full snapshot.
+            Global rejection (leaves previous session state untouched).
         RuntimeError
             Process or implementation changed. Start a new session.
-
-        Examples
-        --------
-        >>> import pandas as pd
-        >>> from batchforecast import Forecaster, Naive
-        >>> fc = Forecaster(models={"last": Naive()}, freq=1)
-        >>> s = fc.session(h=1, n_windows=1, expected_ids=["A"])
-        >>> df = pd.DataFrame(dict(unique_id=["A","A"], ds=[1,2], y=[2,3]))
-        >>> s.update(df).points.y_hat.tolist()
-        [3.0]
         """
         with _boundary():
+            frame = _load_data(data, freq=self._engine._options.freq)
             return self._engine._update_view(
-                df,
+                frame,
                 lambda batch, report: _selection_view(
-                    df, self._engine._options, batch, CacheReport(*report),
+                    frame, self._engine._options, batch, CacheReport(*report),
                 ),
             )

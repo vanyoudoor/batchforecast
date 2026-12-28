@@ -1,8 +1,7 @@
-"""Opt-in entity isolation around the strict selection pipeline."""
+"""Per-entity isolation around the strict selection pipeline."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields
 from itertools import chain
 import sys
@@ -20,8 +19,7 @@ from ._input import (
     _table_ids,
     _validate_y,
 )
-from .api import (
-    SelectForecastResult,
+from ._core import (
     _Columns,
     _ComputationFailed,
     _CutoffMismatch,
@@ -29,10 +27,10 @@ from .api import (
     _NegativeObservation,
     _SelectionColumns,
     _SelectionOptions,
+    _SelectionTables,
     _cutoff_for_dtype,
     _select_prepared,
-    _selection_options,
-    _selection_result,
+    _selection_tables,
 )
 
 
@@ -48,10 +46,10 @@ class EntityFailure:
 
 
 @dataclass(frozen=True)
-class SelectForecastBatchResult:
+class _BatchResult:
     """Complete successful entities only, or None if every entity failed."""
 
-    success: SelectForecastResult | None
+    success: _SelectionTables | None
     failures: tuple[EntityFailure, ...]
 
 
@@ -71,17 +69,26 @@ def _join(parts: list[_Columns]) -> _Columns:
     return columns
 
 
-def _combine(parts: list[_SelectionColumns]) -> SelectForecastResult | None:
+def _combine(
+    parts: list[_SelectionColumns],
+    options: _SelectionOptions,
+) -> _SelectionTables | None:
     if not parts:
         return None
+    model_names = tuple(c.name for c in options.model_items)
     if len(parts) == 1:
-        return _selection_result(parts[0])
+        return _selection_tables(parts[0], model_names=model_names, levels=options.levels, horizon=options.horizon)
     # Optional tables are enabled for the whole request or not at all.
     tables = {}
     for field in fields(_SelectionColumns):
         chunks = [getattr(part, field.name) for part in parts]
         tables[field.name] = None if chunks[0] is None else _join(chunks)
-    return _selection_result(_SelectionColumns(**tables))
+    return _selection_tables(
+        _SelectionColumns(**tables),
+        model_names=model_names,
+        levels=options.levels,
+        horizon=options.horizon,
+    )
 
 
 # Strict mode wraps arbitrary model exceptions. Accept only expected computation
@@ -89,7 +96,8 @@ def _combine(parts: list[_SelectionColumns]) -> SelectForecastResult | None:
 _EXPECTED = (
     RuntimeError, FloatingPointError, OverflowError, ZeroDivisionError, np.linalg.LinAlgError,
     batchforecast_eval.NonFiniteAbsoluteError, batchforecast_eval.NonFiniteSquaredError,
-    batchforecast_eval.MAEOverflow, batchforecast_eval.MSEOverflow, batchforecast_eval.NonFiniteMAE, batchforecast_eval.NonFiniteMSE,
+    batchforecast_eval.MAEOverflow, batchforecast_eval.MSEOverflow,
+    batchforecast_eval.NonFiniteMAE, batchforecast_eval.NonFiniteMSE,
 )
 
 
@@ -102,37 +110,19 @@ def _computation_reason(exc: _ComputationFailed, ambient: BaseException | None) 
     while current is not None and current is not ambient:
         # C/D fit errors include ValueError and tiny-history NotImplementedError.
         wrapped_fit = type(cause) is RuntimeError and type(current) in (ValueError, NotImplementedError)
-        if type(current) not in _EXPECTED and not wrapped_fit:
+        # Conformal calibration reports numerical overflow in m +/- err as ValueError.
+        calibration_overflow = (
+            exc.context.get("stage") == "calibration"
+            and type(current) is ValueError
+            and str(current).startswith("non-finite calibrated sample at step ")
+        )
+        if type(current) not in _EXPECTED and not wrapped_fit and not calibration_overflow:
             raise current
         if id(current) in seen:
             raise exc
         seen.add(id(current))
         current = current.__cause__ or current.__context__
     return f"{type(cause).__name__}: {cause}"
-
-
-def select_forecast_batch(
-    df: pd.DataFrame,
-    *,
-    models: Mapping[str, Any],
-    freq: int | str,
-    h: int,
-    n_windows: int,
-    step_size: int = 1,
-    levels: Sequence[int] | None = None,
-    calibration_windows: int | None = None,
-    backtest_h: int | None = None,
-    metric: str = "mae",
-    expected_cutoff: int | pd.Timestamp | None = None,
-) -> SelectForecastBatchResult:
-    """Run strict selection independently per entity after global validation."""
-    options = _selection_options(
-        models=models, freq=freq, h=h, n_windows=n_windows, step_size=step_size,
-        levels=levels, calibration_windows=calibration_windows, backtest_h=backtest_h,
-        metric=metric, expected_cutoff=expected_cutoff,
-    )
-    result, _ = _run_batch(df, options)
-    return result
 
 
 @dataclass(frozen=True)
@@ -146,7 +136,7 @@ _Snapshot = dict[str | int, _Success]
 
 def _run_batch(
     df: pd.DataFrame, options: _SelectionOptions, previous: _Snapshot | None = None,
-) -> tuple[SelectForecastBatchResult, _Snapshot]:
+) -> tuple[_BatchResult, _Snapshot]:
     result, current, _ = _run_batch_report(df, options, previous)
     return result, current
 
@@ -154,7 +144,7 @@ def _run_batch(
 def _run_batch_report(
     df: pd.DataFrame, options: _SelectionOptions, previous: _Snapshot | None = None,
 ) -> tuple[
-    SelectForecastBatchResult,
+    _BatchResult,
     _Snapshot,
     tuple[tuple[str | int, ...], tuple[str | int, ...], tuple[str | int, ...]],
 ]:
@@ -230,4 +220,4 @@ def _run_batch_report(
     else:
         evicted = tuple(sorted(uid for uid in previous if uid not in current))
         report = (tuple(reused), tuple(recomputed), evicted)
-    return SelectForecastBatchResult(_combine(parts), tuple(failures)), current, report
+    return _BatchResult(_combine(parts, options), tuple(failures)), current, report

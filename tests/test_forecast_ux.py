@@ -1,4 +1,4 @@
-"""UX tests for freq='1', Forecaster.read_csv, friendly_errors, and actionable hints."""
+"""UX tests for freq='1', direct CSV path loading, friendly_errors, and actionable hints."""
 
 from __future__ import annotations
 
@@ -15,21 +15,9 @@ import pytest
 
 import batchforecast
 import batchforecast._csv as csv_mod
-from batchforecast import (
-    Forecaster,
-    ForecastError,
-    InvalidDataError,
-    Naive,
-    SeasonalNaive,
-    SelectForecastSession,
-    WindowAverage,
-    backtest,
-    forecast as forecast_fn,
-    friendly_errors,
-    select_forecast,
-    select_forecast_batch,
-)
-from batchforecast_series_plan import SeriesPlanError
+from batchforecast._input import InvalidDataError
+from batchforecast.models import Naive, SeasonalNaive, WindowAverage
+from batchforecast.pro import ForecastError, Forecaster, friendly_errors
 
 
 def _write(path: Path, text: str, encoding: str = "utf-8") -> Path:
@@ -54,15 +42,6 @@ def _int_df() -> pd.DataFrame:
     })
 
 
-def test_star_import_unchanged_and_explicit_ux_exports():
-    ns: dict = {}
-    exec("from batchforecast import *", ns)
-    assert "friendly_errors" not in ns
-    assert "Forecaster" not in ns
-    assert "ForecastError" not in ns
-    assert batchforecast.friendly_errors is friendly_errors
-
-
 def test_freq_string_one_matches_int_one_across_entries():
     df = _int_df()
     models = {"last": Naive(), "cycle": SeasonalNaive(2)}
@@ -72,39 +51,25 @@ def test_freq_string_one_matches_int_one_across_entries():
     assert fc1.freq == 1 and fc_str.freq == 1
 
     pd.testing.assert_frame_equal(
-        fc1.forecast(df, h=2).points,
-        fc_str.forecast(df, h=2).points,
-    ) if len(models) == 1 else pd.testing.assert_frame_equal(
-        fc1.forecast(df, h=2).future,
-        fc_str.forecast(df, h=2).future,
+        fc1.forecast(df, h=2).candidates,
+        fc_str.forecast(df, h=2).candidates,
     )
     pd.testing.assert_frame_equal(
-        fc1.backtest(df, h=2, n_windows=2).scores,
-        fc_str.backtest(df, h=2, n_windows=2).scores,
+        fc1.backtest(df, h=2, windows=2).scores,
+        fc_str.backtest(df, h=2, windows=2).scores,
     )
-    sel_int = fc1.select_forecast(df, h=2, n_windows=2, expected_cutoff=6)
-    sel_str = fc_str.select_forecast(df, h=2, n_windows=2, expected_cutoff=6)
-    pd.testing.assert_frame_equal(sel_int.points, sel_str.points)
+    sel_int = fc1.select(df, h=2, windows=2, expected_cutoff=6)
+    sel_str = fc_str.select(df, h=2, windows=2, expected_cutoff=6)
+    pd.testing.assert_frame_equal(sel_int.forecast, sel_str.forecast)
     pd.testing.assert_frame_equal(sel_int.summary, sel_str.summary)
 
+    sess = fc_str.session(h=2, windows=2)
+    pd.testing.assert_frame_equal(sess.update(df).forecast, sel_int.forecast)
+
     pd.testing.assert_frame_equal(
-        forecast_fn(df, models=models, freq="1", h=2),
-        forecast_fn(df, models=models, freq=1, h=2),
+        batchforecast.forecast(df, h=1, freq="1"),
+        batchforecast.forecast(df, h=1, freq=1),
     )
-    pd.testing.assert_frame_equal(
-        backtest(df, models=models, freq="1", h=2, n_windows=2).scores,
-        backtest(df, models=models, freq=1, h=2, n_windows=2).scores,
-    )
-    pd.testing.assert_frame_equal(
-        select_forecast(df, models=models, freq="1", h=2, n_windows=2).selected,
-        select_forecast(df, models=models, freq=1, h=2, n_windows=2).selected,
-    )
-    pd.testing.assert_frame_equal(
-        select_forecast_batch(df, models=models, freq="1", h=2, n_windows=2).success.selected,
-        select_forecast_batch(df, models=models, freq=1, h=2, n_windows=2).success.selected,
-    )
-    sess = SelectForecastSession(models=models, freq="1", h=2, n_windows=2)
-    pd.testing.assert_frame_equal(sess.update(df).success.selected, sel_int.points)
 
 
 @pytest.mark.parametrize(
@@ -128,23 +93,20 @@ def test_freq_ds_and_model_option_hints_preserve_structure(tmp_path):
     dt_df["ds"] = pd.to_datetime(dt_df["ds"])
     models = {"last": Naive(), "week": SeasonalNaive(7)}
 
-    # freq=1 with string dates
     with pytest.raises(ForecastError) as exc:
-        Forecaster(models=models, freq=1).select_forecast(raw_df, h=7, n_windows=2)
+        Forecaster(models=models, freq=1).select(raw_df, h=7, windows=2)
     assert exc.value.code == "invalid_data"
     assert exc.value.stage == "input"
     assert exc.value.context == {"field": "ds"}
     assert isinstance(exc.value.__cause__, InvalidDataError)
     assert "freq='D'" in str(exc.value)
 
-    # freq=1 with datetime64 dates
     with pytest.raises(ForecastError) as exc:
-        Forecaster(models=models, freq="1").select_forecast(dt_df, h=7, n_windows=2)
+        Forecaster(models=models, freq="1").select(dt_df, h=7, windows=2)
     assert exc.value.code == "invalid_data"
     assert exc.value.context == {"field": "ds"}
     assert "freq='D'" in str(exc.value)
 
-    # freq=1 with object column holding str date / datetime.date / np.datetime64
     for bad_val in ("2026-11-02", date(2026, 11, 2), np.datetime64("2026-11-02", "D")):
         obj_df = pd.DataFrame({"unique_id": ["A", "A"], "ds": pd.Series([1, bad_val], dtype=object), "y": [1.0, 2.0]})
         with pytest.raises(ForecastError) as exc:
@@ -153,21 +115,18 @@ def test_freq_ds_and_model_option_hints_preserve_structure(tmp_path):
         assert exc.value.context == {"field": "ds", "position": 1}
         assert "'D'" in str(exc.value)
 
-    # freq='D' with int64 periods
     with pytest.raises(ForecastError) as exc:
-        Forecaster(models=models, freq="D").select_forecast(_int_df(), h=2, n_windows=1)
+        Forecaster(models=models, freq="D").select(_int_df(), h=2, windows=1)
     assert exc.value.code == "invalid_data"
     assert exc.value.context == {"field": "ds"}
     assert "freq=1" in str(exc.value)
 
-    # freq='D' with unparsed string dates
     with pytest.raises(ForecastError) as exc:
-        Forecaster(models=models, freq="D").select_forecast(raw_df, h=7, n_windows=2)
+        Forecaster(models=models, freq="D").select(raw_df, h=7, windows=2)
     assert exc.value.code == "invalid_data"
     assert exc.value.context == {"field": "ds"}
-    assert "fc.read_csv" in str(exc.value)
+    assert "CSV file path" in str(exc.value)
 
-    # freq='D' with tz-aware datetime
     tz_df = dt_df.copy()
     tz_df["ds"] = tz_df["ds"].dt.tz_localize("UTC")
     with pytest.raises(ForecastError) as exc:
@@ -175,20 +134,18 @@ def test_freq_ds_and_model_option_hints_preserve_structure(tmp_path):
     assert exc.value.code == "invalid_data"
     assert "timezone" in str(exc.value).lower()
 
-    # expected_cutoff mismatches
     with pytest.raises(ForecastError) as exc:
-        Forecaster(models=models, freq="D").select_forecast(dt_df, h=7, n_windows=1, expected_cutoff="2026-12-27")
+        Forecaster(models=models, freq="D").select(dt_df, h=7, windows=1, expected_cutoff="2026-12-27")
     assert exc.value.code == "invalid_option"
     assert exc.value.context == {"parameter": "expected_cutoff"}
     assert "pd.Timestamp" in str(exc.value)
 
     with pytest.raises(ForecastError) as exc:
-        Forecaster(models=models, freq=1).select_forecast(_int_df(), h=2, n_windows=1, expected_cutoff=pd.Timestamp("2026-12-27"))
+        Forecaster(models=models, freq=1).select(_int_df(), h=2, windows=1, expected_cutoff=pd.Timestamp("2026-12-27"))
     assert exc.value.code == "invalid_option"
     assert exc.value.context == {"parameter": "expected_cutoff"}
     assert "'D'" in str(exc.value)
 
-    # Common model passing errors and bare instance list support
     fc_bare = Forecaster(models=[Naive()], freq="D")
     assert list(fc_bare.models) == ["Naive"]
     with pytest.raises(ForecastError) as exc:
@@ -199,10 +156,9 @@ def test_freq_ds_and_model_option_hints_preserve_structure(tmp_path):
     assert exc.value.code == "invalid_option" and "instantiate" in str(exc.value)
 
 
-def test_read_csv_valid_formats_bom_tilde_reordered_and_ids(tmp_path, monkeypatch):
+def test_direct_csv_valid_formats_bom_tilde_reordered_and_ids(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
-    # UTF-8 BOM, CRLF, reordered columns, special string IDs, quoted comma ID, ISO datetime
     content = (
         "\ufeffy,ds,unique_id\r\n"
         "10,2026-11-02,001\r\n"
@@ -214,9 +170,8 @@ def test_read_csv_valid_formats_bom_tilde_reordered_and_ids(tmp_path, monkeypatc
         "-0,2026-11-04,None\r\n"
     )
     _write(tmp_path / "data.csv", content)
-    fc = Forecaster(models={"last": Naive()}, freq="D")
-    df_tilde = fc.read_csv("~/data.csv")
-    df_path = fc.read_csv(tmp_path / "data.csv")
+    df_tilde = csv_mod.read_csv_table("~/data.csv", freq="D")
+    df_path = csv_mod.read_csv_table(tmp_path / "data.csv", freq="D")
     pd.testing.assert_frame_equal(df_tilde, df_path)
     assert list(df_path.columns) == ["unique_id", "ds", "y"]
     assert df_path["unique_id"].tolist() == ["001", "001", "001", "NA", "null", "A,B", "None"]
@@ -227,23 +182,21 @@ def test_read_csv_valid_formats_bom_tilde_reordered_and_ids(tmp_path, monkeypatc
     assert df_path["y"].iloc[4] == 100.0
     assert df_path["y"].iloc[5] == 9007199254740992.0
 
-    # Integer freq='1' CSV
-    int_csv = _write(tmp_path / "int.csv", "unique_id,ds,y\n001,-1,5\n001,0,6\nNA,1,7\n")
-    fc_int = Forecaster(models={"last": Naive()}, freq="1")
-    df_int = fc_int.read_csv(int_csv)
-    assert df_int["unique_id"].tolist() == ["001", "001", "NA"]
-    assert str(df_int["ds"].dtype) == "int64"
-    assert df_int["ds"].tolist() == [-1, 0, 1]
+    # Integer freq='1' CSV passed directly to Forecaster.forecast and top-level forecast
+    int_csv = _write(tmp_path / "int.csv", "unique_id,ds,y\n001,1,5\n001,2,6\n001,3,7\n001,4,8\n001,5,9\nNA,1,7\nNA,2,7\nNA,3,7\nNA,4,7\nNA,5,7\n")
+    out = batchforecast.forecast(int_csv, h=1, freq="1")
+    assert out["unique_id"].tolist() == ["001", "NA"]
+    assert str(out["ds"].dtype) == "int64"
+    assert out["forecast"].tolist() == [9.0, 7.0]
 
-    # Full daily sales pipeline via read_csv
+    # Full daily sales pipeline directly from CSV path
     sales = _daily_csv(tmp_path)
     fc_sales = Forecaster(
         models={"last": Naive(), "week": SeasonalNaive(7), "avg14": WindowAverage(14)},
         freq="D",
     )
-    sales_df = fc_sales.read_csv(sales)
-    sel = fc_sales.select_forecast(
-        sales_df, h=7, n_windows=4, step_size=7,
+    sel = fc_sales.select(
+        sales, h=7, windows=4, step=7,
         score_unit="window_total",
         expected_ids=["S01", "S02"],
         expected_cutoff=pd.Timestamp("2026-12-27"),
@@ -252,8 +205,7 @@ def test_read_csv_valid_formats_bom_tilde_reordered_and_ids(tmp_path, monkeypatc
     assert len(sel.summary) == 2
 
 
-def test_read_csv_preserves_isolation_and_roster_contracts(tmp_path):
-    # Missing date in S01, duplicate date in S02, valid S03
+def test_direct_csv_preserves_isolation_and_roster_contracts(tmp_path):
     csv_path = _write(
         tmp_path / "panel.csv",
         "\n".join([
@@ -264,36 +216,34 @@ def test_read_csv_preserves_isolation_and_roster_contracts(tmp_path):
         ]) + "\n",
     )
     fc = Forecaster(models={"last": Naive()}, freq="D")
-    df = fc.read_csv(csv_path)  # Must succeed; timeline checks happen later.
-    assert len(df) == 10
 
     with pytest.raises(ForecastError) as roster_exc:
-        fc.select_forecast(df, h=1, n_windows=1, expected_ids=["S01", "S02", "S03", "S04"], errors="isolate")
+        fc.select(csv_path, h=1, windows=1, expected_ids=["S01", "S02", "S03", "S04"], errors="isolate")
     assert roster_exc.value.code == "roster_mismatch"
     assert roster_exc.value.context == {"missing": ["S04"], "extra": []}
 
-    part = fc.select_forecast(df, h=1, n_windows=1, expected_ids=["S01", "S02", "S03"], errors="isolate")
+    part = fc.select(csv_path, h=1, windows=1, expected_ids=["S01", "S02", "S03"], errors="isolate")
     assert part.status == "partial"
     assert [f.entity_id for f in part.failures] == ["S01", "S02"]
     assert [f.code for f in part.failures] == ["missing_time", "duplicate_time"]
-    assert part.points["unique_id"].tolist() == ["S03"]
+    assert part.forecast["unique_id"].tolist() == ["S03"]
 
 
-def test_read_csv_file_and_encoding_errors_hide_private_paths(tmp_path):
+def test_direct_csv_file_and_encoding_errors_hide_private_paths(tmp_path):
     secret_dir = tmp_path / "private-secret-folder"
     secret_dir.mkdir()
     fc = Forecaster(models={"last": Naive()}, freq="D")
 
     missing = secret_dir / "absent.csv"
     with pytest.raises(ForecastError) as exc:
-        fc.read_csv(missing)
+        fc.forecast(missing, h=1)
     assert exc.value.code == "file_not_found"
     assert exc.value.context == {"file": "absent.csv"}
     assert "private-secret-folder" not in str(exc.value)
     assert isinstance(exc.value.__cause__, FileNotFoundError)
 
     with pytest.raises(ForecastError) as exc:
-        fc.read_csv(secret_dir)
+        fc.forecast(secret_dir, h=1)
     assert exc.value.code == "invalid_path"
     assert str(tmp_path) not in str(exc.value)
     expected_dir_cause = (IsADirectoryError, PermissionError) if os.name == "nt" else IsADirectoryError
@@ -302,17 +252,22 @@ def test_read_csv_file_and_encoding_errors_hide_private_paths(tmp_path):
     bad_utf8 = secret_dir / "latin1.csv"
     bad_utf8.write_bytes(b"unique_id,ds,y\nS\xff,2026-11-01,1\n")
     with pytest.raises(ForecastError) as exc:
-        fc.read_csv(bad_utf8)
+        fc.forecast(bad_utf8, h=1)
     assert exc.value.code == "encoding_error"
     assert exc.value.context["file"] == "latin1.csv"
     assert "private-secret-folder" not in str(exc.value)
     assert isinstance(exc.value.__cause__, UnicodeDecodeError)
 
-    for bad_path in (123, b"sales.csv", "", "   ", "a\x00b.csv"):
+    for bad_path in (b"sales.csv", "", "   ", "a\x00b.csv"):
         with pytest.raises(ForecastError) as exc:
-            fc.read_csv(bad_path)
+            fc.forecast(bad_path, h=1)
         assert exc.value.code == "invalid_option"
         assert exc.value.context == {"parameter": "path"}
+
+    with pytest.raises(ForecastError) as exc:
+        fc.forecast(123, h=1)
+    assert exc.value.code == "invalid_data"
+    assert exc.value.context == {"field": "data"}
 
     if os.name != "nt" and hasattr(os, "geteuid") and os.geteuid() != 0:
         locked = secret_dir / "locked.csv"
@@ -320,7 +275,7 @@ def test_read_csv_file_and_encoding_errors_hide_private_paths(tmp_path):
         locked.chmod(0o000)
         try:
             with pytest.raises(ForecastError) as exc:
-                fc.read_csv(locked)
+                fc.forecast(locked, h=1)
             assert exc.value.code == "permission_denied"
             assert "private-secret-folder" not in str(exc.value)
             assert isinstance(exc.value.__cause__, PermissionError)
@@ -336,7 +291,6 @@ def test_read_csv_permission_error_classification_cross_platform(tmp_path, monke
     _write(locked, "unique_id,ds,y\nA,2026-11-01,1\n")
     fc = Forecaster(models={"last": Naive()}, freq="D")
 
-    # 1. Windows-style PermissionError when opening a directory -> invalid_path
     dir_exc = PermissionError(errno.EACCES, "Permission denied", str(secret_dir))
 
     def fail_dir_open(*args, **kwargs):
@@ -344,7 +298,7 @@ def test_read_csv_permission_error_classification_cross_platform(tmp_path, monke
 
     monkeypatch.setattr(csv_mod, "open", fail_dir_open, raising=False)
     with pytest.raises(ForecastError) as exc:
-        fc.read_csv(secret_dir)
+        fc.forecast(secret_dir, h=1)
     assert exc.value.code == "invalid_path"
     assert exc.value.stage == "input"
     assert exc.value.context == {"file": "sales_dir"}
@@ -352,7 +306,6 @@ def test_read_csv_permission_error_classification_cross_platform(tmp_path, monke
     assert str(tmp_path) not in str(exc.value)
     assert exc.value.__cause__ is dir_exc
 
-    # 2. PermissionError when opening a regular unreadable file -> permission_denied
     file_exc = PermissionError(errno.EACCES, "Permission denied", str(locked))
 
     def fail_file_open(*args, **kwargs):
@@ -360,7 +313,7 @@ def test_read_csv_permission_error_classification_cross_platform(tmp_path, monke
 
     monkeypatch.setattr(csv_mod, "open", fail_file_open, raising=False)
     with pytest.raises(ForecastError) as exc:
-        fc.read_csv(locked)
+        fc.forecast(locked, h=1)
     assert exc.value.code == "permission_denied"
     assert exc.value.stage == "input"
     assert exc.value.context == {"file": "locked.csv"}
@@ -390,7 +343,7 @@ def test_read_csv_permission_error_probe_failure_does_not_mask_cause(
     monkeypatch.setattr(csv_mod, "open", fail_open, raising=False)
     monkeypatch.setattr(Path, "is_dir", fail_is_dir)
     with pytest.raises(ForecastError) as exc:
-        fc.read_csv(target)
+        fc.forecast(target, h=1)
     assert exc.value.code == "permission_denied"
     assert exc.value.stage == "input"
     assert exc.value.context == {"file": "unstat.csv"}
@@ -401,8 +354,6 @@ def test_read_csv_permission_error_probe_failure_does_not_mask_cause(
 
 
 def test_read_csv_chinese_path_crlf_bom_and_directory_error(tmp_path, monkeypatch):
-    # Use Unicode escapes so the test keeps CJK path/ID coverage while source stays ASCII-clean:
-    # parent="private dir", dir="export folder", file="sales data.csv", id="EastChina01".
     cn_parent = tmp_path / "\u79c1\u5bc6\u76ee\u5f55"
     cn_dir = cn_parent / "\u5bfc\u51fa\u6587\u4ef6\u5939"
     cn_dir.mkdir(parents=True)
@@ -415,14 +366,12 @@ def test_read_csv_chinese_path_crlf_bom_and_directory_error(tmp_path, monkeypatc
     )
     fc = Forecaster(models={"last": Naive()}, freq="D")
 
-    df = fc.read_csv(cn_csv)
-    assert list(df.columns) == ["unique_id", "ds", "y"]
-    assert df["unique_id"].tolist() == ["\u534e\u4e1c01", "\u534e\u4e1c01"]
-    assert str(df["ds"].dtype) == "datetime64[us]"
-    assert df["y"].tolist() == [10.0, 12.5]
+    pred = fc.forecast(cn_csv, h=1)
+    assert pred.candidates["unique_id"].tolist() == ["\u534e\u4e1c01"]
+    assert pred.candidates["forecast"].tolist() == [12.5]
 
     with pytest.raises(ForecastError) as exc:
-        fc.read_csv(cn_dir)
+        fc.forecast(cn_dir, h=1)
     assert exc.value.code == "invalid_path"
     assert exc.value.context == {"file": "\u5bfc\u51fa\u6587\u4ef6\u5939"}
     assert "\u79c1\u5bc6\u76ee\u5f55" not in str(exc.value)
@@ -437,7 +386,7 @@ def test_read_csv_chinese_path_crlf_bom_and_directory_error(tmp_path, monkeypatc
 
     monkeypatch.setattr(csv_mod, "open", fail_cn_dir_open, raising=False)
     with pytest.raises(ForecastError) as exc:
-        fc.read_csv(cn_dir)
+        fc.forecast(cn_dir, h=1)
     assert exc.value.code == "invalid_path"
     assert exc.value.context == {"file": "\u5bfc\u51fa\u6587\u4ef6\u5939"}
     assert "\u79c1\u5bc6\u76ee\u5f55" not in str(exc.value)
@@ -451,7 +400,7 @@ def test_read_csv_chinese_path_crlf_bom_and_directory_error(tmp_path, monkeypatc
 
     monkeypatch.setattr(csv_mod, "open", fail_cn_file_open, raising=False)
     with pytest.raises(ForecastError) as exc:
-        fc.read_csv(cn_csv)
+        fc.forecast(cn_csv, h=1)
     assert exc.value.code == "permission_denied"
     assert exc.value.context == {"file": "\u9500\u552e\u6570\u636e.csv"}
     assert "\u79c1\u5bc6\u76ee\u5f55" not in str(exc.value)
@@ -500,7 +449,7 @@ def test_read_csv_rejects_bad_rows_without_echoing_row(
     path = _write(tmp_path / "bad.csv", content)
     fc = Forecaster(models={"last": Naive()}, freq=freq)
     with pytest.raises(ForecastError) as exc:
-        fc.read_csv(path)
+        fc.forecast(path, h=1)
     assert exc.value.code == "invalid_data"
     assert exc.value.stage == "input"
     assert exc.value.context["field"] == expected_field
@@ -522,11 +471,10 @@ def test_friendly_errors_no_global_hook_and_does_not_swallow_other_exceptions():
             with friendly_errors():
                 raise err
 
-    # Outside friendly_errors, ForecastError stays structured with full roster context.
     df = _int_df()
     roster = [f"STORE_{i:04d}" for i in range(500)]
     with pytest.raises(ForecastError) as exc:
-        Forecaster(models={"last": Naive()}, freq=1).select_forecast(df, h=1, n_windows=1, expected_ids=roster)
+        Forecaster(models={"last": Naive()}, freq=1).select(df, h=1, windows=1, expected_ids=roster)
     assert exc.value.code == "roster_mismatch"
     assert len(exc.value.context["missing"]) == 500
     assert exc.value.context["extra"] == ["A", "B"]
@@ -562,25 +510,23 @@ def test_friendly_errors_subprocess_no_traceback_and_compact_roster(tmp_path):
     sales = _daily_csv(tmp_path)
     secret_missing = tmp_path / "secret-dir-xyz" / "nope.csv"
 
-    # 1. Wrong freq=1 on daily CSV -> concise single line, no traceback
     proc = _run_subprocess(f"""
-from batchforecast import Forecaster, Naive, friendly_errors
+from batchforecast.models import Naive
+from batchforecast.pro import Forecaster, friendly_errors
 with friendly_errors():
     fc = Forecaster(models={{"last": Naive()}}, freq=1)
-    df = fc.read_csv({str(sales)!r})
-    fc.select_forecast(df, h=7, n_windows=2)
+    fc.select({str(sales)!r}, h=7, windows=2)
 """)
     assert proc.returncode == 1
     assert "Traceback" not in proc.stderr
     assert "freq='D'" in proc.stderr
     assert len(proc.stderr.strip().splitlines()) == 1
 
-    # 2. Missing CSV -> no traceback, no private path
     proc = _run_subprocess(f"""
-from batchforecast import Forecaster, Naive, friendly_errors
+from batchforecast import forecast
+from batchforecast.pro import friendly_errors
 with friendly_errors():
-    fc = Forecaster(models={{"last": Naive()}}, freq="D")
-    fc.read_csv({str(secret_missing)!r})
+    forecast({str(secret_missing)!r}, h=7)
 """)
     assert proc.returncode == 1
     assert "Traceback" not in proc.stderr
@@ -588,13 +534,12 @@ with friendly_errors():
     assert "nope.csv" in proc.stderr
     assert len(proc.stderr.strip().splitlines()) == 1
 
-    # 3. Large roster mismatch -> compact summary, no traceback
     proc = _run_subprocess(f"""
-from batchforecast import Forecaster, Naive, friendly_errors
+from batchforecast.models import Naive
+from batchforecast.pro import Forecaster, friendly_errors
 with friendly_errors():
     fc = Forecaster(models={{"last": Naive()}}, freq="D")
-    df = fc.read_csv({str(sales)!r})
-    fc.select_forecast(df, h=7, n_windows=2, expected_ids=[f"STORE_{{i:04d}}" for i in range(500)])
+    fc.select({str(sales)!r}, h=7, windows=2, expected_ids=[f"STORE_{{i:04d}}" for i in range(500)])
 """)
     assert proc.returncode == 1
     assert "Traceback" not in proc.stderr
@@ -602,9 +547,8 @@ with friendly_errors():
     assert len(proc.stderr) < 500
     assert len(proc.stderr.strip().splitlines()) == 1
 
-    # 4. Unknown exception propagates untouched with traceback
     proc = _run_subprocess("""
-from batchforecast import friendly_errors
+from batchforecast.pro import friendly_errors
 with friendly_errors():
     raise KeyError("unexpected fault")
 """)
@@ -612,11 +556,12 @@ with friendly_errors():
     assert "Traceback" in proc.stderr
     assert "KeyError: 'unexpected fault'" in proc.stderr
 
+
 def test_bad_home_is_actionable(monkeypatch):
     def fail(_):
         raise RuntimeError("no home")
     monkeypatch.setattr(Path, "expanduser", fail)
     fc = Forecaster(models={"last": Naive()}, freq="D")
     with pytest.raises(ForecastError, match="absolute path") as err:
-        fc.read_csv("~/sales.csv")
+        fc.forecast("~/sales.csv", h=1)
     assert err.value.code == "invalid_path"

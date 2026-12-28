@@ -4,16 +4,39 @@
 
 Forecast many time series from a single table, or test candidate models on past data to automatically pick the best one for each series. [Chinese](zh.md)
 
+## Forecast in one call
+
+```python
+import batchforecast as bf
+from batchforecast.datasets import sales
+
+result = bf.forecast(sales, h=7, levels=[90])
+print(result.head())
+```
+
+Three stores, seven days each: a single 21-row DataFrame with `unique_id, ds, forecast, lower_90, upper_90, model`. Omit `levels` for points only. Save directly with `result.to_csv("forecast.csv", index=False)`.
+
+**Use your data:** `bf.forecast("sales.csv", h=7)`. Supply a UTF-8 CSV with exactly `unique_id,ds,y` (ID, date, value). IDs such as `001` and `NA` stay strings. This daily example needs at least 35 consecutive days per store for four backtest windows and forecasting. Bad data stops the call; missing days are not filled. Each store forecasts from its own last day. Set `freq` for other frequencies.
+
+- Default `mode="fast"` compares yesterday with the same weekday last week on daily data. It picks the lowest mean absolute error per store over four non-overlapping windows. Weekly and integer data use only the last value unless you specify a cycle in the professional API.
+- `mode="accurate"` also tests AutoETS and AutoARIMA. It requires both optional packages, takes longer and can need more history. Accuracy is not guaranteed to improve. Installing the extensions alone never changes the default.
+- To choose models, compare weekly totals with daily errors, or isolate a bad series, see the [professional guide](GUIDE.md) or [session example](examples/updates.py). Both interfaces share the same calculations.
+
 ## Installation
 
-0.5.0rc1 is not on PyPI. Use a fresh standard CPython 3.12–3.14 virtual environment. Do not mix builds with the same version number. Choose one route:
+The prebuilt kits target Linux x86-64 with glibc 2.34+, a compatible C++ runtime and standard CPython 3.12, 3.13 or 3.14. Pick the kit matching your interpreter. The main package is rc2; the six standalone packages remain at rc1.
+
+0.5.0rc2 is not on PyPI. Use a fresh standard CPython 3.12–3.14 virtual environment. Do not mix builds with the same version number. Choose one route:
 
 **AutoARIMA on Intel Mac:** first [install the OpenBLAS builds of NumPy and SciPy](docs/compatibility.md#intel-mac) in the empty environment. The default Accelerate builds can produce different fits on repeated calls with identical input.
 
 **Already have a matching wheel kit?** From the kit directory, run this in Bash. The `wheels/` folder should contain only the seven project wheels for your platform and Python version. This installs the base package and both optional models without a compiler or Eigen. Third-party dependencies still need an index or local cache. Installation stops if a compatible wheel is missing.
 
 ```bash
+sha256sum -c SHA256SUMS
 python -m pip install --only-binary=:all: wheels/*.whl
+python -m pip check
+python -I examples/first.py
 ```
 
 **Source only?** From the source root, install the table API, six baseline models and four standalone modules. No extension build is needed for this base install.
@@ -33,37 +56,21 @@ python -m pip install ./packages/ts_ets ./packages/ts_arima
 
 When installing from a local wheel directory or index containing the optional wheels, use `batchforecast[ets]`, `batchforecast[arima]`, or `batchforecast[ets,arima]`.
 
-## Quick Start
-
-Forecast the next 7 days for three stores using the built-in synthetic sales data. No files needed.
+## Professional API: choose models and scoring rules
 
 ```python
-from batchforecast import Forecaster, SeasonalNaive
 from batchforecast.datasets import sales
-
-fc = Forecaster(models=[SeasonalNaive(7)], freq="D")
-print(fc.forecast(sales, h=7).future)
-```
-
-The result has 21 rows. With daily data (`freq="D"`), repeat the sales from the same weekday last week (`SeasonalNaive(7)`) for the next 7 days (`h=7`).
-
-**Unsure which model to use?** Compare the latest value, the same weekday last week and a 14-day average, then pick a model per store:
-
-```python
-from batchforecast import Forecaster, Naive, SeasonalNaive, WindowAverage
-from batchforecast.datasets import sales
+from batchforecast.models import Naive, SeasonalNaive, WindowAverage
+from batchforecast.pro import Forecaster
 
 fc = Forecaster(models=[Naive(), SeasonalNaive(7), WindowAverage(14)], freq="D")
-daily = fc.select_forecast(sales, h=7)
+daily = fc.select(sales, h=7)
 weekly = daily.reselect(score_unit="window_total")
-print(daily.summary, weekly.summary, sep="\n")
+print(daily.forecast)
+print(weekly.summary)
 ```
 
-Both tables show one model and a seven-day forecast total per store. Over four non-overlapping seven-day windows, `daily` compares daily errors and `weekly` compares errors in weekly totals. Both use the same forecasts, without refitting.
-
-**Use your data:** replace `sales` with `fc.read_csv("history.csv")`. Supply just `unique_id,ds,y` (ID, date, observation). IDs such as `001` and `NA` stay intact.
-
-[Guide](GUIDE.md) · [API reference](docs/api.md): check reuse with `session.update(df).cache_report` on repeated full uploads. Pass `include_diagnostics=True` at selection to read automatic model structures and AICc from `.diagnostics`. For calibrated intervals, `.calibration_meta.shared_rank_groups` lists nominal levels that use the same lower and upper ranks.
+Daily dispatch and weekly purchasing can pick different winners. `reselect` reuses forecasts without refitting. The [API reference](docs/api.md) also covers direct prediction, backtesting and sessions.
 
 ## Why BatchForecast?
 
@@ -82,7 +89,7 @@ BatchForecast grew out of work on [StatsForecast](https://github.com/Nixtla/stat
 
 In the last three rows, “No” means no equivalent built-in workflow.
 
-## Features and examples
+## Professional examples
 
 Click any example to expand the code. Each example runs independently.
 
@@ -95,7 +102,8 @@ Runs standalone after installing base (`base`). Predict the next 2 days with a 3
 
 ```python
 import pandas as pd
-from batchforecast import Forecaster, WindowAverage, friendly_errors
+from batchforecast.models import WindowAverage
+from batchforecast.pro import Forecaster, friendly_errors
 
 dates = pd.date_range("2026-02-01", periods=7, freq="D")
 sales = pd.DataFrame({
@@ -107,13 +115,12 @@ sales = pd.DataFrame({
 with friendly_errors():
     model = Forecaster(models={"avg3": WindowAverage(3)}, freq="D")
     # For your CSV, set the correct frequency and uncomment the next line
-    # sales = model.read_csv("sales.csv")
+    # sales = "sales.csv"
     # levels=[90] requests 90% intervals; calibration_windows=2 estimates bounds from 2 past windows
     res = model.forecast(sales, h=2, levels=[90], calibration_windows=2)
 # Change the output filename; mode="x" prevents overwriting an existing file
-res.points.to_csv("daily_forecast.csv", index=False, encoding="utf-8-sig", mode="x")
-print(res.points)
-print(res.intervals)
+res.candidates.to_csv("daily_forecast.csv", index=False, encoding="utf-8-sig", mode="x")
+print(res.candidates)
 ```
 
 Only three columns are needed: product ID `unique_id`, date `ds`, and value `y`. The exported `daily_forecast.csv` opens directly in Excel.
@@ -126,12 +133,13 @@ Only three columns are needed: product ID `unique_id`, date `ds`, and value `y`.
 Remove one week from A’s history. Set `errors="isolate"` to get B’s forecast and a separate failure report for A.
 
 ```python
-from batchforecast import Forecaster, Naive, SeasonalNaive
+from batchforecast.models import Naive, SeasonalNaive
+from batchforecast.pro import Forecaster
 from batchforecast.datasets import weekly_sales as df
 
 fc = Forecaster(models=[Naive(), SeasonalNaive(3)], freq="W-MON")
-result = fc.select_forecast(
-    df.drop(index=3), h=2, n_windows=2, step_size=2, errors="isolate"
+result = fc.select(
+    df.drop(index=3), h=2, windows=2, step=2, errors="isolate"
 )
 print(result.status)
 print([(e.entity_id, e.code) for e in result.failures])
@@ -150,18 +158,19 @@ The status is `partial`: A reports `missing_time`, and B’s two-week forecast t
 Staffing cares about each week individually, while replenishment cares about total demand over 2 weeks. Backtesting evaluates every model on past windows and picks the winner for your goal.
 
 ```python
-from batchforecast import Forecaster, Naive, SeasonalNaive
+from batchforecast.models import Naive, SeasonalNaive
+from batchforecast.pro import Forecaster
 from batchforecast.datasets import weekly_sales as df
 
 fc = Forecaster(models={"last": Naive(), "cycle": SeasonalNaive(3)}, freq="W-MON")
-# h=2 forecasts 2 weeks; n_windows=2 tests 2 past windows; step_size=2 keeps them non-overlapping
-plan = dict(h=2, n_windows=2, step_size=2)
+# h=2 forecasts 2 weeks; windows=2 tests 2 past windows; step=2 keeps them non-overlapping
+plan = dict(h=2, windows=2, step=2)
 # Default scores each week; score_unit="window_total" scores the 2-week sum instead
-weekly = fc.select_forecast(df, **plan)
-order = fc.select_forecast(df, **plan, score_unit="window_total")
+weekly = fc.select(df, **plan)
+order = weekly.reselect(score_unit="window_total")
 print(weekly.summary)
 print(order.summary)
-print(order.points)
+print(order.forecast)
 ```
 
 | Selection rule for Product A | last avg error | cycle avg error | Winner → next 2 weeks |
@@ -179,7 +188,8 @@ Product B picks `last` under both rules (total 4). Check `order.scores` for full
 Standard models can struggle when many weeks have zero sales. Compare `CrostonClassic`, `CrostonSBA`, and `TSB`—three methods designed specifically for intermittent demand.
 
 ```python
-from batchforecast import Forecaster, CrostonClassic, CrostonSBA, TSB
+from batchforecast.models import CrostonClassic, CrostonSBA, TSB
+from batchforecast.pro import Forecaster
 from batchforecast.datasets import weekly_sales as df
 
 # Demo data with frequent zeros; use slow_sales = df for your own nonnegative sales
@@ -191,9 +201,9 @@ sparse = Forecaster(models={
     "tsb": TSB(alpha_d=0.2, alpha_p=0.1),
 }, freq="W-MON")
 # Scored by MAE by default (or pass metric="mse"); selected=True marks the winner
-result = sparse.select_forecast(slow_sales, h=2, n_windows=2, step_size=2)
+result = sparse.select(slow_sales, h=2, windows=2, step=2)
 print(result.scores)
-print(result.points)
+print(result.forecast)
 ```
 
 These models require nonnegative values. Avoid filling missing reports or stockouts with zeros.
@@ -208,13 +218,14 @@ These models require nonnegative values. Avoid filling missing reports or stocko
 A gap check cannot detect a product with no rows. Pass the expected IDs from a separate product list.
 
 ```python
-from batchforecast import Forecaster, ForecastError, Naive
+from batchforecast.models import Naive
+from batchforecast.pro import Forecaster, ForecastError
 from batchforecast.datasets import weekly_sales as df
 
 fc = Forecaster(models=[Naive()], freq="W-MON")
 only_a = df[df.unique_id == "A"]
 try:
-    fc.select_forecast(only_a, h=2, n_windows=2, expected_ids=["A", "B"])
+    fc.select(only_a, h=2, windows=2, expected_ids=["A", "B"])
 except ForecastError as exc:
     if exc.code != "roster_mismatch":
         raise
@@ -232,13 +243,14 @@ Both IDs are present, but B’s history ends on February 9. Require every histor
 
 ```python
 import pandas as pd
-from batchforecast import Forecaster, Naive, SeasonalNaive
+from batchforecast.models import Naive, SeasonalNaive
+from batchforecast.pro import Forecaster
 from batchforecast.datasets import weekly_sales as df
 
 fc = Forecaster(models=[Naive(), SeasonalNaive(3)], freq="W-MON")
 late = df.drop(df[df.unique_id == "B"].index[-1])
-result = fc.select_forecast(
-    late, h=2, n_windows=2, step_size=2,
+result = fc.select(
+    late, h=2, windows=2, step=2,
     expected_cutoff=pd.Timestamp("2026-02-16"), errors="isolate",
 )
 for error in result.failures:
@@ -260,11 +272,12 @@ No. Resubmit the full table in the same session. BatchForecast detects which pro
 Correct B’s final weekly sales from 2 to 4 and resubmit both products.
 
 ```python
-from batchforecast import Forecaster, Naive, SeasonalNaive
+from batchforecast.models import Naive, SeasonalNaive
+from batchforecast.pro import Forecaster
 from batchforecast.datasets import weekly_sales as df
 
 fc = Forecaster(models=[Naive(), SeasonalNaive(3)], freq="W-MON")
-session = fc.session(h=2, n_windows=2, step_size=2)
+session = fc.session(h=2, windows=2, expected_ids=["A", "B"])
 print(session.update(df).summary)
 
 revised = df.copy()
@@ -283,18 +296,19 @@ B’s two-week forecast changes from **4 to 8**. A’s cached total stays at **1
 Start with two valid histories, then remove one week from A.
 
 ```python
-from batchforecast import Forecaster, Naive, SeasonalNaive
+from batchforecast.models import Naive, SeasonalNaive
+from batchforecast.pro import Forecaster
 from batchforecast.datasets import weekly_sales as df
 
 fc = Forecaster(models=[Naive(), SeasonalNaive(3)], freq="W-MON")
-session = fc.session(h=2, n_windows=2, step_size=2)
+session = fc.session(h=2, windows=2, expected_ids=["A", "B"])
 session.update(df)
 broken = session.update(df.drop(index=3))
-print(broken.status, broken.summary)
+print(broken.status, broken.summary, broken.cache_report)
 print([(e.entity_id, e.code) for e in broken.failures])
 
 fixed = session.update(df)
-print(fixed.status, fixed.summary)
+print(fixed.status, fixed.summary, fixed.cache_report)
 ```
 
 The failed update for A removes its cached result. Only B is returned. Once you restore the missing week, A is recomputed and both products are back.
@@ -326,12 +340,13 @@ Install the full table-oriented project or pick any standalone module on its own
 | `AutoETS` | Automatic error-trend-season selection | `ets` extra (`batchforecast-ets==0.5.0rc1`) | ✓ | ✓ |
 | `AutoARIMA` | Automatic differencing and stepwise AICc ARIMA selection | `arima` extra (`batchforecast-arima==0.5.0rc1`) | ✓ | ✓ |
 
-The five base distributions exclude `AutoETS` and `AutoARIMA`. Both live in standalone optional packages (`batchforecast-ets` and `batchforecast-arima`) present in this source tree and loaded lazily only when explicitly imported or passed as genuine instances from their own packages. They can be installed independently or together:
+The five base distributions exclude `AutoETS` and `AutoARIMA`. Both live in standalone optional packages (`batchforecast-ets` and `batchforecast-arima`) present in this source tree and loaded lazily when requested, including by accurate mode. They can be installed independently or together:
 
 ```python
 import numpy as np
 import pandas as pd
-from batchforecast import AutoARIMA, AutoETS, Forecaster, SeasonalNaive
+from batchforecast.models import AutoARIMA, AutoETS, SeasonalNaive
+from batchforecast.pro import Forecaster
 
 t = np.arange(64)
 y = (
@@ -343,7 +358,7 @@ y = (
 df = pd.DataFrame({"unique_id": ["S1"] * 64, "ds": np.arange(1, 65), "y": y})
 
 fc = Forecaster(models=[SeasonalNaive(4), AutoARIMA(4), AutoETS(4)], freq=1)
-res = fc.select_forecast(df, h=4, n_windows=2, step_size=4, levels=[80])
+res = fc.select(df, h=4, windows=2, step=4, levels=[80])
 print(res.summary)
 ```
 

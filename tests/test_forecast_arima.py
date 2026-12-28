@@ -13,22 +13,10 @@ import pytest
 if find_spec("batchforecast_arima") is None:
     pytest.skip("batchforecast-arima not installed", allow_module_level=True)
 
-from batchforecast import (
-    AutoARIMA,
-    Forecaster,
-    ForecastError,
-    ForecastResult,
-    SeasonalNaive,
-    SelectForecastSession,
-    backtest,
-    forecast,
-    select_forecast,
-    select_forecast_batch,
-)
+from batchforecast.models import AutoARIMA, SeasonalNaive
+from batchforecast.pro import ForecastError, Forecaster
 import batchforecast_arima
 
-# Pinned upstream results from the internal validation snapshot
-# (docs/reference/c_upstream.jsonl, native_upstream.jsonl, and e_upstream.jsonl).
 _C_REFS = {
     "arima_56": {
         "mean": [51.3653020401239, 46.00372152829028, 48.914227648128715, 46.97390212369846],
@@ -81,39 +69,30 @@ if _platform["run"] is not None:
     _E_ARIMA_REF = _platform["calibrated"](_reference_df()["y"].to_numpy())
 
 
-def test_select_forecast_with_auto_arima_and_seasonal_naive():
+def test_select_with_auto_arima_and_seasonal_naive():
     df = _reference_df()
-    models = {
-        "snaive": SeasonalNaive(season_length=4),
-        "arima": AutoARIMA(season_length=4),
-    }
+    fc = Forecaster(models={"snaive": SeasonalNaive(4), "arima": AutoARIMA(4)}, freq=1)
 
-    res = select_forecast(df, models=models, freq=1, h=4, n_windows=2, step_size=4)
-    bt = backtest(df, models=models, freq=1, h=4, n_windows=2, step_size=4)
-    fut = forecast(df, models=models, freq=1, h=4)
+    res = fc.select(df, h=4, windows=2, step=4)
+    bt = fc.backtest(df, h=4, windows=2, step=4)
+    fut = fc.forecast(df, h=4)
 
-    assert isinstance(fut, pd.DataFrame)
-    assert bt.history_intervals is None
-    assert res.history_intervals is None
-    assert res.future_intervals is None
-    assert res.selected_intervals is None
-
+    assert list(fut.candidates) == ["unique_id", "ds", "step", "model", "forecast"]
     pd.testing.assert_frame_equal(bt.history, res.history)
     pd.testing.assert_frame_equal(bt.scores, res.scores)
-    pd.testing.assert_frame_equal(fut, res.future)
+    pd.testing.assert_frame_equal(fut.candidates, res.candidates)
 
-    w1 = res.history.loc[res.history["cutoff"] == 56, "arima"].to_numpy()
-    w2 = res.history.loc[res.history["cutoff"] == 60, "arima"].to_numpy()
-    f_arima = res.future["arima"].to_numpy()
+    w1 = res.history.loc[(res.history["cutoff"] == 56) & (res.history["model"] == "arima"), "forecast"].to_numpy()
+    w2 = res.history.loc[(res.history["cutoff"] == 60) & (res.history["model"] == "arima"), "forecast"].to_numpy()
+    f_arima = res.candidates.loc[res.candidates["model"] == "arima", "forecast"].to_numpy()
 
     assert np.allclose(w1, _C_REFS["arima_56"]["mean"], atol=1e-6, rtol=0.0)
     assert np.allclose(w2, _C_REFS["arima_60"]["mean"], atol=1e-6, rtol=0.0)
     assert np.allclose(f_arima, _C_REFS["arima_64"]["mean"], atol=1e-6, rtol=0.0)
 
-    winner = res.scores.loc[res.scores["selected"], "model"].tolist()
-    assert winner == ["arima"]
-    assert list(res.selected["model"]) == ["arima"] * 4
-    assert np.allclose(res.selected["y_hat"].to_numpy(), f_arima, atol=0.0)
+    assert res.scores.loc[res.scores["selected"], "model"].tolist() == ["arima"]
+    assert list(res.forecast["model"]) == ["arima"] * 4
+    assert np.allclose(res.forecast["forecast"].to_numpy(), f_arima, atol=0.0)
 
 
 def test_forecaster_accepts_auto_arima_and_standalone_instance(monkeypatch):
@@ -122,10 +101,10 @@ def test_forecaster_accepts_auto_arima_and_standalone_instance(monkeypatch):
 
     fc_list = Forecaster(models=[SeasonalNaive(4), batchforecast_arima.AutoARIMA(4)], freq=1)
     assert list(fc_list.models) == ["SeasonalNaive", "AutoARIMA"]
-    sel = fc_list.select_forecast(df, h=4, n_windows=2, step_size=4)
+    sel = fc_list.select(df, h=4, windows=2, step=4)
     assert sel.status == "ok"
     assert sel.scores.loc[sel.scores["selected"], "model"].tolist() == ["AutoARIMA"]
-    assert np.allclose(sel.points["y_hat"].to_numpy(), _C_REFS["arima_64"]["mean"], atol=1e-6, rtol=0.0)
+    assert np.allclose(sel.forecast["forecast"].to_numpy(), _C_REFS["arima_64"]["mean"], atol=1e-6, rtol=0.0)
 
     with pytest.raises(ForecastError) as dup_info:
         Forecaster(models=[AutoARIMA(4), AutoARIMA(7)], freq=1)
@@ -134,33 +113,26 @@ def test_forecaster_accepts_auto_arima_and_standalone_instance(monkeypatch):
 
     fc_dict = Forecaster(models={"arima": batchforecast_arima.AutoARIMA(4)}, freq=1)
     pred = fc_dict.forecast(df, h=4, levels=[80])
-    assert pred.mode == "single"
-    assert np.allclose(pred.points["y_hat"].to_numpy(), _C_REFS["arima_64"]["mean"], atol=1e-6, rtol=0.0)
-    assert np.allclose(pred.intervals["lower"].to_numpy(), _C_REFS["arima_64"]["lo-80"], atol=1e-6, rtol=0.0)
-    assert np.allclose(pred.intervals["upper"].to_numpy(), _C_REFS["arima_64"]["hi-80"], atol=1e-6, rtol=0.0)
+    assert np.allclose(pred.candidates["forecast"].to_numpy(), _C_REFS["arima_64"]["mean"], atol=1e-6, rtol=0.0)
+    assert np.allclose(pred.candidates["lower_80"].to_numpy(), _C_REFS["arima_64"]["lo-80"], atol=1e-6, rtol=0.0)
+    assert np.allclose(pred.candidates["upper_80"].to_numpy(), _C_REFS["arima_64"]["hi-80"], atol=1e-6, rtol=0.0)
 
-    # Reject impostor claiming __module__ == batchforecast_arima.models even when installed.
     impostor = type("AutoARIMA", (), {"__module__": "batchforecast_arima.models"})()
     with pytest.raises(ForecastError) as info:
         Forecaster(models=[impostor], freq=1)
     assert info.value.code == "invalid_option"
     assert "installed batchforecast-arima package" in str(info.value)
 
-    # When batchforecast-ets is absent, importing AutoETS points to batchforecast[ets].
     with monkeypatch.context() as ctx:
         ctx.setitem(sys.modules, "batchforecast_ets", None)
         with pytest.raises(ImportError, match=r"batchforecast\[ets\]"):
-            from batchforecast import AutoETS
+            from batchforecast.models import AutoETS  # noqa: F401
 
 
-def test_auto_arima_and_seasonal_naive_native_intervals_reuse_single_fit(monkeypatch):
+def test_auto_arima_native_intervals_reuse_single_fit(monkeypatch):
     df = _reference_df()
-    models = {
-        "snaive": SeasonalNaive(season_length=4),
-        "arima": AutoARIMA(season_length=4),
-    }
-
-    baseline_res = select_forecast(df, models=models, freq=1, h=4, n_windows=2, step_size=4)
+    fc = Forecaster(models={"snaive": SeasonalNaive(4), "arima": AutoARIMA(4)}, freq=1)
+    baseline_res = fc.select(df, h=4, windows=2, step=4)
 
     calls = []
     real_fit_and_forecast = batchforecast_arima.fit_and_forecast
@@ -171,51 +143,38 @@ def test_auto_arima_and_seasonal_naive_native_intervals_reuse_single_fit(monkeyp
 
     monkeypatch.setattr(batchforecast_arima, "fit_and_forecast", spy_fit_and_forecast)
 
-    res = select_forecast(
-        df, models=models, freq=1, h=4, n_windows=2, step_size=4, levels=[95, 80]
-    )
+    res = fc.select(df, h=4, windows=2, step=4, levels=[95, 80])
     assert calls == [(56, (80, 95)), (60, (80, 95)), (64, (80, 95))]
 
-    bt = backtest(df, models=models, freq=1, h=4, n_windows=2, step_size=4, levels=[95, 80])
-    fut = forecast(df, models=models, freq=1, h=4, levels=[95, 80])
-    assert isinstance(fut, ForecastResult)
+    bt = fc.backtest(df, h=4, windows=2, step=4, levels=[95, 80])
+    fut = fc.forecast(df, h=4, levels=[95, 80])
 
-    pd.testing.assert_frame_equal(res.history, baseline_res.history)
+    pd.testing.assert_frame_equal(res.history[list(baseline_res.history)], baseline_res.history)
     pd.testing.assert_frame_equal(res.scores, baseline_res.scores)
-    pd.testing.assert_frame_equal(res.future, baseline_res.future)
-    pd.testing.assert_frame_equal(res.selected, baseline_res.selected)
+    pd.testing.assert_frame_equal(bt.history, res.history)
+    pd.testing.assert_frame_equal(fut.candidates, res.candidates)
 
-    pd.testing.assert_frame_equal(bt.history_intervals, res.history_intervals)
-    pd.testing.assert_frame_equal(fut.future, res.future)
-    pd.testing.assert_frame_equal(fut.future_intervals, res.future_intervals)
-
-    expected_cols = ["unique_id", "cutoff", "ds", "step", "model", "level", "lower", "upper"]
-    assert list(res.history_intervals.columns) == expected_cols
-    assert list(res.future_intervals.columns) == expected_cols
-    assert list(res.selected_intervals.columns) == expected_cols
-    assert len(res.history_intervals) == 8 * 2 * 2
-    assert len(res.future_intervals) == 4 * 2 * 2
-    assert len(res.selected_intervals) == 4 * 2
+    assert list(res.history) == [
+        "unique_id", "cutoff", "ds", "step", "y", "model", "forecast",
+        "lower_80", "upper_80", "lower_95", "upper_95",
+    ]
+    assert list(res.candidates) == [
+        "unique_id", "ds", "step", "model", "forecast",
+        "lower_80", "upper_80", "lower_95", "upper_95",
+    ]
+    assert list(res.forecast) == [
+        "unique_id", "ds", "forecast", "lower_80", "upper_80", "lower_95", "upper_95", "model"
+    ]
 
     for cutoff, case in ((56, "arima_56"), (60, "arima_60")):
+        sub = res.history.loc[(res.history["cutoff"] == cutoff) & (res.history["model"] == "arima")]
         for lv in (80, 95):
-            sub = res.history_intervals.loc[
-                (res.history_intervals["cutoff"] == cutoff)
-                & (res.history_intervals["model"] == "arima")
-                & (res.history_intervals["level"] == lv)
-            ]
-            assert np.allclose(sub["lower"].to_numpy(), _C_REFS[case][f"lo-{lv}"], atol=1e-6, rtol=0.0)
-            assert np.allclose(sub["upper"].to_numpy(), _C_REFS[case][f"hi-{lv}"], atol=1e-6, rtol=0.0)
+            assert np.allclose(sub[f"lower_{lv}"].to_numpy(), _C_REFS[case][f"lo-{lv}"], atol=1e-6, rtol=0.0)
+            assert np.allclose(sub[f"upper_{lv}"].to_numpy(), _C_REFS[case][f"hi-{lv}"], atol=1e-6, rtol=0.0)
 
-    arima_fut_iv = res.future_intervals.loc[
-        res.future_intervals["model"] == "arima"
-    ].reset_index(drop=True)
-    pd.testing.assert_frame_equal(res.selected_intervals, arima_fut_iv)
-    assert list(res.selected_intervals["cutoff"].unique()) == [64]
     for lv in (80, 95):
-        sub = res.selected_intervals.loc[res.selected_intervals["level"] == lv]
-        assert np.allclose(sub["lower"].to_numpy(), _C_REFS["arima_64"][f"lo-{lv}"], atol=1e-6, rtol=0.0)
-        assert np.allclose(sub["upper"].to_numpy(), _C_REFS["arima_64"][f"hi-{lv}"], atol=1e-6, rtol=0.0)
+        assert np.allclose(res.forecast[f"lower_{lv}"].to_numpy(), _C_REFS["arima_64"][f"lo-{lv}"], atol=1e-6, rtol=0.0)
+        assert np.allclose(res.forecast[f"upper_{lv}"].to_numpy(), _C_REFS["arima_64"][f"hi-{lv}"], atol=1e-6, rtol=0.0)
 
 
 def test_auto_arima_calibrated_intervals_match_upstream(monkeypatch):
@@ -233,41 +192,32 @@ def test_auto_arima_calibrated_intervals_match_upstream(monkeypatch):
     monkeypatch.setattr(batchforecast_arima, "forecast_series", spy_pt)
     monkeypatch.setattr(batchforecast_arima, "fit_and_forecast", fail_native)
 
-    res = forecast(
-        df,
-        models={"arima": AutoARIMA(season_length=4)},
-        freq=1,
-        h=2,
-        levels=[80, 1, 20],
-        calibration_windows=3,
+    res = Forecaster(models={"arima": AutoARIMA(4)}, freq=1).forecast(
+        df, h=2, levels=[80, 1, 20], calibration_windows=3,
     )
-    assert isinstance(res, ForecastResult)
     assert calls == [64, 58, 60, 62]
-    assert np.allclose(res.future["arima"].to_numpy(), _E_ARIMA_REF["mean"], atol=1e-6, rtol=0.0)
+    assert np.allclose(res.candidates["forecast"].to_numpy(), _E_ARIMA_REF["mean"], atol=1e-6, rtol=0.0)
     for lv in (1, 20, 80):
-        sub = res.future_intervals.loc[res.future_intervals["level"] == lv]
-        assert np.allclose(sub["lower"].to_numpy(), _E_ARIMA_REF[f"lo-{lv}"], atol=1e-6, rtol=0.0)
-        assert np.allclose(sub["upper"].to_numpy(), _E_ARIMA_REF[f"hi-{lv}"], atol=1e-6, rtol=0.0)
+        assert np.allclose(res.candidates[f"lower_{lv}"].to_numpy(), _E_ARIMA_REF[f"lo-{lv}"], atol=1e-6, rtol=0.0)
+        assert np.allclose(res.candidates[f"upper_{lv}"].to_numpy(), _E_ARIMA_REF[f"hi-{lv}"], atol=1e-6, rtol=0.0)
 
 
 def test_auto_arima_overflow_failure_is_structured_and_isolated():
     bad = pd.DataFrame(dict(unique_id="A", ds=np.arange(1, 13), y=[1e200, -1e200] * 6))
     good = pd.DataFrame(dict(unique_id="B", ds=np.arange(1, 41), y=np.arange(40.0) % 4 + 3.0))
-    models = {"arima": AutoARIMA(1)}
+    fc = Forecaster(models={"arima": AutoARIMA(1)}, freq=1)
 
-    with np.errstate(over="ignore"), pytest.raises(RuntimeError) as error:
-        forecast(bad.iloc[:10], models=models, freq=1, h=2, levels=[80])
+    with np.errstate(over="ignore"), pytest.raises(ForecastError) as error:
+        fc.forecast(bad.iloc[:10], h=2, levels=[80])
     assert error.value.code == "computation_failed"
     assert error.value.context == dict(entity_id="A", model="arima", cutoff=10, stage="native")
-    assert isinstance(error.value.__cause__, RuntimeError)
+    assert isinstance(error.value.__cause__.__cause__, RuntimeError)
 
-    with np.errstate(over="ignore"), pytest.raises(RuntimeError) as point_error:
-        forecast(bad, models=models, freq=1, h=2, levels=[80], calibration_windows=2)
+    with np.errstate(over="ignore"), pytest.raises(ForecastError) as point_error:
+        fc.forecast(bad, h=2, levels=[80], calibration_windows=2)
     assert point_error.value.code == "computation_failed"
     assert point_error.value.context == dict(entity_id="A", model="arima", cutoff=12, stage="point")
-    assert isinstance(point_error.value.__cause__, RuntimeError)
 
-    # Also verify an inner calibration window failure reports stage='inner_point'.
     cal_df = pd.DataFrame(dict(unique_id="A", ds=np.arange(1, 13), y=np.full(12, 10.0)))
     cal_err = RuntimeError("AutoARIMA fit/forecast failed: simulated inner failure")
     cal_err.__cause__ = ValueError("simulated inner failure")
@@ -280,23 +230,23 @@ def test_auto_arima_overflow_failure_is_structured_and_isolated():
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(batchforecast_arima, "forecast_series", _fail_inner)
-        with pytest.raises(RuntimeError) as cal_error:
-            forecast(cal_df, models=models, freq=1, h=2, levels=[80], calibration_windows=2)
+        with pytest.raises(ForecastError) as cal_error:
+            fc.forecast(cal_df, h=2, levels=[80], calibration_windows=2)
     assert cal_error.value.code == "computation_failed"
     assert cal_error.value.context == dict(
         entity_id="A", model="arima", cutoff=8, stage="inner_point", outer_cutoff=12
     )
-    assert cal_error.value.__cause__ is cal_err
+    assert cal_error.value.__cause__.__cause__ is cal_err
 
-    opts = dict(models=models, freq=1, h=2, levels=[80], n_windows=1)
+    opts = dict(h=2, levels=[80], windows=1)
     with np.errstate(over="ignore"):
-        batch = select_forecast_batch(pd.concat([bad.iloc[:12], good]), **opts)
+        batch = fc.select(pd.concat([bad.iloc[:12], good]), errors="isolate", **opts)
     failure, = batch.failures
     assert (failure.entity_id, failure.code, failure.stage) == ("A", "computation_failed", "native")
     assert failure.context["model"] == "arima" and failure.context["cutoff"] == 10
-    strict = select_forecast(good, **opts)
-    for name, table in vars(strict).items():
-        pd.testing.assert_frame_equal(getattr(batch.success, name), table, check_exact=True)
+    strict = fc.select(good, **opts)
+    for name in ("history", "scores", "candidates", "forecast", "summary"):
+        pd.testing.assert_frame_equal(getattr(batch, name), getattr(strict, name), check_exact=True)
 
 
 def test_batch_does_not_swallow_broken_arima_extension_error(monkeypatch):
@@ -308,7 +258,7 @@ def test_batch_does_not_swallow_broken_arima_extension_error(monkeypatch):
     monkeypatch.setattr(arima_models, "_load_kernel", broken_loader)
     good = pd.DataFrame(dict(unique_id="B", ds=np.arange(1, 41), y=np.arange(40.0) % 4 + 3.0))
     with pytest.raises(ImportError, match="_lib"):
-        select_forecast_batch(good, models={"arima": AutoARIMA(4)}, freq=1, h=3, levels=[80], n_windows=1)
+        Forecaster(models={"arima": AutoARIMA(4)}, freq=1).select(good, h=3, levels=[80], windows=1, errors="isolate")
 
 
 def test_session_evicts_arima_failure_and_refits_identical_repair(monkeypatch):
@@ -320,10 +270,9 @@ def test_session_evicts_arima_failure_and_refits_identical_repair(monkeypatch):
         return fit(y, *args, **kwargs)
 
     monkeypatch.setattr(batchforecast_arima, "fit_and_forecast", record)
-    session = SelectForecastSession(
-        models={"cycle": SeasonalNaive(2), "arima": AutoARIMA(1)},
-        freq=1, h=2, n_windows=1, levels=[80],
-    )
+    session = Forecaster(
+        models={"cycle": SeasonalNaive(2), "arima": AutoARIMA(1)}, freq=1,
+    ).session(h=2, windows=1, levels=[80])
     a = pd.DataFrame(dict(unique_id="A", ds=range(1, 13), y=10.0))
     b = pd.DataFrame(dict(unique_id="B", ds=range(1, 13), y=20.0))
     bad_b = pd.DataFrame(dict(unique_id="B", ds=range(1, 13), y=[1e200, -1e200] * 6))
@@ -333,14 +282,9 @@ def test_session_evicts_arima_failure_and_refits_identical_repair(monkeypatch):
         with np.errstate(over="ignore"):
             batch = session.update(df.iloc[::-1])
         assert fits == expected_fits
-        for name, rows in dict(
-            history=2, scores=2, future=2, selected=2,
-            history_intervals=4, future_intervals=4, selected_intervals=2,
-        ).items():
-            table = getattr(batch.success, name)
-            assert table.unique_id.tolist() == [uid for uid in ids for _ in range(rows)]
-        assert batch.success.selected.model.tolist() == ["cycle"] * (2 * len(ids))
-        assert batch.success.selected.y_hat.tolist() == [
+        assert batch.forecast.unique_id.tolist() == [uid for uid in ids for _ in range(2)]
+        assert batch.forecast.model.tolist() == ["cycle"] * (2 * len(ids))
+        assert batch.forecast.forecast.tolist() == [
             value for uid in ids for value in [10.0 if uid == "A" else 20.0] * 2
         ]
         return batch.failures
@@ -359,9 +303,7 @@ def test_session_evicts_arima_failure_and_refits_identical_repair(monkeypatch):
 
 def test_session_detects_batchforecast_arima_implementation_change(monkeypatch):
     df = pd.DataFrame(dict(unique_id="A", ds=range(1, 13), y=10.0))
-    session = SelectForecastSession(
-        models={"arima": AutoARIMA(1)}, freq=1, h=2, n_windows=1, levels=[80]
-    )
+    session = Forecaster(models={"arima": AutoARIMA(1)}, freq=1).session(h=2, windows=1, levels=[80])
     assert session.update(df).failures == ()
 
     real_fit = batchforecast_arima.fit_and_forecast

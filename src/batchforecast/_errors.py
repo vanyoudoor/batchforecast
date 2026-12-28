@@ -91,6 +91,8 @@ def _build_hint(code: str, stage: str, ctx: dict[str, Any], detail: str) -> str:
         return "Re-save the CSV file using UTF-8 encoding (with or without BOM)."
     if code == "invalid_option":
         param = ctx.get("parameter")
+        if param == "mode":
+            return "Use mode='fast' or 'accurate'."
         if param == "freq":
             if "integer periods are not calendar dates" in detail.lower():
                 return ""
@@ -101,13 +103,13 @@ def _build_hint(code: str, stage: str, ctx: dict[str, Any], detail: str) -> str:
         if param == "models":
             lower = detail.lower()
             if "duplicate model name" in lower:
-                return "Pass explicit unique aliases via a dict or list of (name, spec) tuples, e.g. {'m1': ..., 'm2': ...}."
-            if "cannot mix" in lower:
-                return "Use a single style: all built-in model instances, all (name, spec) tuples, or a dict."
-            if "is a class" in lower or "expected (name, spec)" in lower or "expected non-empty dict" in lower or "unsupported model spec" in lower:
-                return "Check that every spec is an instantiated built-in model and names are unique non-reserved strings."
+                return "Pass explicit unique aliases via a dict, e.g. {'m1': ..., 'm2': ...}."
+            if "tuple lists are not supported" in lower:
+                return "Pass an ordered dict mapping, e.g. {'last': Naive()}."
+            if "is a class" in lower or "expected non-empty dict" in lower or "unsupported model spec" in lower:
+                return "Check that every spec is an instantiated built-in model and names are non-empty strings."
             return (
-                "Pass a non-empty dict, list of (name, spec) tuples, or list of built-in "
+                "Pass a non-empty dict or list of built-in "
                 "model instances (e.g. [Naive(), SeasonalNaive(7)])."
             )
         if param == "levels":
@@ -141,7 +143,7 @@ def _build_hint(code: str, stage: str, ctx: dict[str, Any], detail: str) -> str:
                 "Pass a non-empty 1D sequence of unique non-empty strings or int64 "
                 "integers (no mixed types or booleans)."
             )
-        if param in ("h", "n_windows", "step_size"):
+        if param in ("h", "windows", "step"):
             return f"Pass a positive integer for {param}."
         if param == "path":
             return "Pass a local CSV path as str or pathlib.Path (supports '~')."
@@ -154,7 +156,7 @@ def _build_hint(code: str, stage: str, ctx: dict[str, Any], detail: str) -> str:
                 return "Check month lengths, leap years and the 24-hour clock."
             if "timezone" in lower:
                 return ""
-            if "calendar" in lower or "use freq=1" in lower or "fc.read_csv" in lower:
+            if "calendar" in lower or "use freq=1" in lower or "csv" in lower:
                 return ""
             if "midnight" in lower or "month-end" in lower or "whole hour" in lower:
                 return (
@@ -173,8 +175,8 @@ def _build_hint(code: str, stage: str, ctx: dict[str, Any], detail: str) -> str:
             return "Ensure the first row has exact unique columns: unique_id, ds, y."
         if field == "csv":
             return "Fix malformed quoting, blank lines, or wrong column count in the CSV."
-        if field == "df":
-            return "Provide a non-empty table with exact unique columns: unique_id, ds, y."
+        if field in ("df", "data"):
+            return "Provide a local UTF-8 CSV path or non-empty DataFrame with exact columns: unique_id, ds, y."
         return "Check the input values and column types."
     if code == "roster_mismatch":
         return "Reconcile the source table with expected_ids; do not reuse stale rows for missing entities."
@@ -184,19 +186,19 @@ def _build_hint(code: str, stage: str, ctx: dict[str, Any], detail: str) -> str:
             "or update expected_cutoff (create a new session if using one)."
         )
     if code == "missing_time":
-        return "Restore the missing row or use select_forecast(..., errors='isolate')."
+        return "Restore the missing row or use Forecaster.select(..., errors='isolate')."
     if code == "duplicate_time":
         return (
             "Remove or fix duplicate source rows for this period (do not sum silently), "
-            "or pass errors='isolate' to select_forecast."
+            "or pass errors='isolate' to Forecaster.select."
         )
     if code == "insufficient_history":
-        if "reduce n_windows" in detail.lower() or "add more history" in detail.lower():
+        if "reduce windows" in detail.lower() or "add more history" in detail.lower():
             return ""
         req = _clean_text(ctx.get("required"))
         return (
             f"Provide at least {req} consecutive periods, or reduce h, backtest_h, "
-            "n_windows, step_size, or calibration_windows."
+            "windows, step, or calibration_windows."
         )
     if code == "negative_observation":
         return (
@@ -208,7 +210,7 @@ def _build_hint(code: str, stage: str, ctx: dict[str, Any], detail: str) -> str:
     if code == "computation_failed":
         return (
             f"Inspect source data and model suitability at stage {_clean_text(stage, 32)!r}, "
-            "or pass errors='isolate' to select_forecast."
+            "or pass errors='isolate' to Forecaster.select."
         )
     return ""
 
@@ -219,12 +221,11 @@ def friendly_errors() -> Iterator[None]:
 
     Use explicitly at the top level of CLI or batch scripts::
 
-        from batchforecast import Forecaster, Naive, friendly_errors
+        from batchforecast import forecast
+        from batchforecast.pro import friendly_errors
 
         with friendly_errors():
-            fc = Forecaster(models={"last": Naive()}, freq="D")
-            df = fc.read_csv("sales.csv")
-            res = fc.select_forecast(df, h=7, n_windows=4, step_size=7)
+            out = forecast("sales.csv", h=7)
 
     Installs no global hooks and lets all other exceptions (including unknown
     program errors, pandas errors, and non-``ForecastError`` library exceptions)

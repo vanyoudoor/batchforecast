@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "batchforecast"
-version = "0.5.0rc1"
+version = "0.5.0rc2"
 description = "Batch time-series forecasting, backtesting, and per-series model selection."
 readme = "PYPI.md"
 license = "Apache-2.0"

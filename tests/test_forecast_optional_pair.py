@@ -13,17 +13,8 @@ import pytest
 if find_spec("batchforecast_arima") is None or find_spec("batchforecast_ets") is None:
     pytest.skip("requires both batchforecast-arima and batchforecast-ets", allow_module_level=True)
 
-from batchforecast import (
-    AutoARIMA,
-    AutoETS,
-    Forecaster,
-    ForecastError,
-    SeasonalNaive,
-    SelectForecastSession,
-    backtest,
-    forecast,
-    select_forecast,
-)
+from batchforecast.models import AutoARIMA, AutoETS, SeasonalNaive
+from batchforecast.pro import ForecastError, Forecaster
 import batchforecast_arima
 import batchforecast_ets
 
@@ -62,23 +53,18 @@ def test_dual_optional_models_forecaster_and_selection():
         Forecaster(models=[AutoARIMA(4), AutoETS(4), AutoARIMA(7)], freq=1)
     assert dup.value.code == "invalid_option"
 
-    models = {"snaive": SeasonalNaive(4), "arima": AutoARIMA(4), "ets": AutoETS(4)}
-    res = select_forecast(df, models=models, freq=1, h=4, n_windows=2, step_size=4, levels=[95, 80])
-    bt = backtest(df, models=models, freq=1, h=4, n_windows=2, step_size=4, levels=[95, 80])
-    fut = forecast(df, models=models, freq=1, h=4, levels=[95, 80])
+    res = fc.select(df, h=4, windows=2, step=4, levels=[95, 80])
+    bt = fc.backtest(df, h=4, windows=2, step=4, levels=[95, 80])
+    fut = fc.forecast(df, h=4, levels=[95, 80])
 
     pd.testing.assert_frame_equal(bt.history, res.history)
-    pd.testing.assert_frame_equal(bt.history_intervals, res.history_intervals)
-    pd.testing.assert_frame_equal(fut.future, res.future)
-    pd.testing.assert_frame_equal(fut.future_intervals, res.future_intervals)
+    pd.testing.assert_frame_equal(fut.candidates, res.candidates)
 
-    for col, ref in (("arima", _ARIMA_64), ("ets", _ETS_64)):
-        assert np.allclose(res.future[col].to_numpy(), ref["mean"], atol=1e-6, rtol=0.0)
-        iv = res.future_intervals.loc[
-            (res.future_intervals["model"] == col) & (res.future_intervals["level"] == 80)
-        ]
-        assert np.allclose(iv["lower"].to_numpy(), ref["lo-80"], atol=1e-6, rtol=0.0)
-        assert np.allclose(iv["upper"].to_numpy(), ref["hi-80"], atol=1e-6, rtol=0.0)
+    for model_name, ref in (("AutoARIMA", _ARIMA_64), ("AutoETS", _ETS_64)):
+        sub = res.candidates.loc[res.candidates["model"] == model_name]
+        assert np.allclose(sub["forecast"].to_numpy(), ref["mean"], atol=1e-6, rtol=0.0)
+        assert np.allclose(sub["lower_80"].to_numpy(), ref["lo-80"], atol=1e-6, rtol=0.0)
+        assert np.allclose(sub["upper_80"].to_numpy(), ref["hi-80"], atol=1e-6, rtol=0.0)
 
 
 def test_session_tracks_both_optional_packages(monkeypatch):
@@ -95,10 +81,10 @@ def test_session_tracks_both_optional_packages(monkeypatch):
 
         monkeypatch.setattr(pkg, "fit_and_forecast", spy)
 
-    session = SelectForecastSession(
+    session = Forecaster(
         models={"arima": AutoARIMA(4), "ets": AutoETS(4)},
-        freq=1, h=2, n_windows=1, levels=[80],
-    )
+        freq=1,
+    ).session(h=2, windows=1, levels=[80])
     first = session.update(df)
     assert first.failures == ()
     assert calls == ["batchforecast_arima", "batchforecast_ets"] * 2
@@ -108,7 +94,6 @@ def test_session_tracks_both_optional_packages(monkeypatch):
     assert second.failures == ()
     assert calls == []
 
-    # Replacing either package's binding must invalidate the session.
     with monkeypatch.context() as ctx:
         ctx.setattr(batchforecast_ets, "fit_and_forecast", real_fits["batchforecast_ets"])
         with pytest.raises(RuntimeError, match="implementation changed at batchforecast_ets.fit_and_forecast"):
@@ -133,7 +118,8 @@ import numpy as np
 import pandas as pd
 import {first_pkg}
 import {second_pkg}
-from batchforecast import AutoARIMA, AutoETS, select_forecast
+from batchforecast.models import AutoARIMA, AutoETS
+from batchforecast.pro import Forecaster
 
 t = np.arange(64)
 y = (
@@ -143,22 +129,17 @@ y = (
     + np.random.default_rng(17).normal(size=len(t))
 )
 df = pd.DataFrame({{"unique_id": ["S1"] * 64, "ds": np.arange(1, 65), "y": y}})
-res = select_forecast(
-    df,
-    models={{"arima": AutoARIMA(4), "ets": AutoETS(4)}},
-    freq=1, h=4, n_windows=2, step_size=4, levels=[95, 80],
+res = Forecaster(models={{"arima": AutoARIMA(4), "ets": AutoETS(4)}}, freq=1).select(
+    df, h=4, windows=2, step=4, levels=[95, 80],
 )
-assert np.allclose(res.future["arima"].to_numpy(), {_ARIMA_64["mean"]!r}, atol=1e-6, rtol=0.0)
-assert np.allclose(res.future["ets"].to_numpy(), {_ETS_64["mean"]!r}, atol=1e-6, rtol=0.0)
-for col, lo, hi in (
-    ("arima", {_ARIMA_64["lo-80"]!r}, {_ARIMA_64["hi-80"]!r}),
-    ("ets", {_ETS_64["lo-80"]!r}, {_ETS_64["hi-80"]!r}),
+for model_name, mean, lo, hi in (
+    ("arima", {_ARIMA_64["mean"]!r}, {_ARIMA_64["lo-80"]!r}, {_ARIMA_64["hi-80"]!r}),
+    ("ets", {_ETS_64["mean"]!r}, {_ETS_64["lo-80"]!r}, {_ETS_64["hi-80"]!r}),
 ):
-    iv = res.future_intervals.loc[
-        (res.future_intervals["model"] == col) & (res.future_intervals["level"] == 80)
-    ]
-    assert np.allclose(iv["lower"].to_numpy(), lo, atol=1e-6, rtol=0.0)
-    assert np.allclose(iv["upper"].to_numpy(), hi, atol=1e-6, rtol=0.0)
+    sub = res.candidates.loc[res.candidates["model"] == model_name]
+    assert np.allclose(sub["forecast"].to_numpy(), mean, atol=1e-6, rtol=0.0)
+    assert np.allclose(sub["lower_80"].to_numpy(), lo, atol=1e-6, rtol=0.0)
+    assert np.allclose(sub["upper_80"].to_numpy(), hi, atol=1e-6, rtol=0.0)
 print("DUAL_LOAD_ORDER_OK", {first_pkg!r}, {second_pkg!r})
 """
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
