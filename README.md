@@ -8,6 +8,8 @@ Forecast many time series from a single table, or test candidate models on past 
 
 0.5.0rc1 is not on PyPI. Use a fresh standard CPython 3.12–3.14 virtual environment. Do not mix builds with the same version number. Choose one route:
 
+**AutoARIMA on Intel Mac:** first [install the OpenBLAS builds of NumPy and SciPy](docs/compatibility.md#intel-mac) in the empty environment. The default Accelerate builds can produce different fits on repeated calls with identical input.
+
 **Already have a matching wheel kit?** From the kit directory, run this in Bash. The `wheels/` folder should contain only the seven project wheels for your platform and Python version. This installs the base package and both optional models without a compiler or Eigen. Third-party dependencies still need an index or local cache. Installation stops if a compatible wheel is missing.
 
 ```bash
@@ -20,7 +22,7 @@ python -m pip install --only-binary=:all: wheels/*.whl
 python -m pip install ./packages/series_plan ./packages/ts_baselines ./packages/ts_calibration ./packages/ts_eval .
 ```
 
-**Optional: AutoETS and AutoARIMA** (not part of the base install). Tested on Linux x86_64 only.
+**Optional: AutoETS and AutoARIMA** (not part of the base install). See [platform checks](docs/compatibility.md) before building.
 
 After installing the base packages above, build and install either (or both) optional packages from the local source tree. Supply an external Eigen 3.4.1 header directory containing `Eigen/Dense` via `EIGEN_INCLUDE_DIR` (the build never downloads Eigen automatically; requires a C++20 compiler):
 
@@ -360,7 +362,7 @@ Prediction intervals show a plausible range around each forecast. For models wit
 | Input table | Exactly three columns: `unique_id` (ID), `ds` (time), `y` (value); consecutive periods with no missing or infinite values |
 | Frequencies | Hourly `h`, daily `D`, weekly `W-MON` through `W-SUN`, month-end `ME`, or integer periods `"1"` (also accepts `1`) |
 | Scoring | `MAE` or `MSE` (first listed model wins ties). Keep a separate holdout period to verify final accuracy |
-| Environment | CPython 3.12–3.14. Tested on Linux x86_64; Windows and macOS pending validation |
+| Environment | CPython 3.12–3.14. [Hosted checks](docs/compatibility.md): Linux and Windows x64, macOS arm64 and Intel (see BLAS note) |
 
 Unreleased. [Apache-2.0](LICENSE) · [NOTICE](NOTICE). Not an official StatsForecast release or a drop-in replacement.
 

@@ -8,6 +8,8 @@
 
 0.5.0rc1 尚未上架 PyPI。请用标准 CPython 3.12–3.14 的新虚拟环境，不要混装同版本号的不同构建。以下两种方式选一种。
 
+**Intel Mac 使用 AutoARIMA**：请先在空环境中[安装 OpenBLAS 版 NumPy 和 SciPy](docs/compatibility.md#intel-mac)。默认 Accelerate 版本可能让同一组输入的重复拟合结果不同。
+
 **已有匹配的预编译包？** 在含有 `wheels/` 的安装包目录执行以下命令（Bash）。该目录应只含当前平台和 Python 版本的七个项目 wheel。一次装齐基础版和两个可选模型，无需编译器或 Eigen。第三方依赖仍需从索引或本地缓存获取；缺少兼容 wheel 会停止安装。
 
 ```bash
@@ -20,7 +22,7 @@ python -m pip install --only-binary=:all: wheels/*.whl
 python -m pip install ./packages/series_plan ./packages/ts_baselines ./packages/ts_calibration ./packages/ts_eval .
 ```
 
-**可选安装：AutoETS 和 AutoARIMA**（不含于基础版）。仅在 Linux x86_64 上验证过。
+**可选安装：AutoETS 和 AutoARIMA**（不含于基础版）。构建前请查看[平台验证说明](docs/compatibility.md)。
 
 装好上述基础包后，如需从本地源码树构建安装任一或两个可选包，需准备 C++20 编译器并通过 `EIGEN_INCLUDE_DIR` 显式指定含 `Eigen/Dense` 的外置 Eigen 3.4.1 头文件根目录（构建过程不会自动下载 Eigen）：
 
@@ -360,7 +362,7 @@ print(res.summary)
 | 数据格式 | 表格需恰好包含三列：`unique_id`（编号）、`ds`（时间）、`y`（数值）；时间连续，不能有空值或无穷大 |
 | 时间频率 | 支持按小时 `h`、按天 `D`、按周 `W-MON` 至 `W-SUN`、按月末 `ME`，或整数期号 `"1"`（也支持整数 `1`） |
 | 打分与选模 | 支持平均绝对误差 `MAE` 和均方误差 `MSE`；同分优先排在前面的模型。建议另留测试期核验最终效果 |
-| 运行环境 | CPython 3.12–3.14，已在 Linux x86_64 测试；Windows 和 macOS 待验证 |
+| 运行环境 | CPython 3.12–3.14，[兼容性检查](docs/compatibility.md)：Linux 和 Windows x64、macOS arm64 和 Intel（注意数值库要求） |
 
 尚未公开发布。项目自有部分采用 [Apache-2.0](LICENSE) 许可（见 [NOTICE](NOTICE)）。非 StatsForecast 官方版本，也不追求全接口替换。
 

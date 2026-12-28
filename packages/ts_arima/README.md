@@ -31,7 +31,7 @@ uv pip install --python "$py" "$wheels"/*.whl
 
 Build isolation installs `setuptools==84.2.1` and `pybind11==3.1.0`. Runtime dependencies are declared in `pyproject.toml` (`numpy==2.5.5`, `scipy==1.18.1`, `statsmodels==0.15.0`, `pandas==3.1.2`, `coreforecast==0.0.20`). The build uses portable C++20 flags with `EIGEN_MPL2_ONLY`, preserves IEEE-754 floating-point semantics (no `-ffast-math` or `/fp:fast`), keeps assertions enabled (`-UNDEBUG` / `/UNDEBUG`), and avoids machine-specific ISA flags (no `-march=native`).
 
-To avoid embedding build-host paths from assertion `__FILE__` strings into the compiled extension, `setup.py` remaps the Eigen, pybind11, CPython header roots and the package build root to neutral relative prefixes (`eigen`, `pybind11/include`, `python/include`, `batchforecast-arima`) via `-ffile-prefix-map` on GCC/Clang (tested with GCC on Linux x86_64) and `/experimental:deterministic` + `/pathmap:` on MSVC (untested in this stage).
+To avoid embedding build-host paths from assertion `__FILE__` strings into the compiled extension, `setup.py` remaps the Eigen, pybind11, CPython header roots and the package build root to neutral relative prefixes (`eigen`, `pybind11/include`, `python/include`, `batchforecast-arima`) via `-ffile-prefix-map` on GCC/Clang and `/experimental:deterministic` + `/pathmap:` with MSVC on Windows. Verify paths in any release binary separately.
 
 An sdist can be created without `EIGEN_INCLUDE_DIR` (since no compilation occurs during sdist generation) and includes all `cpp/` sources, license texts, docs, and tests needed for an isolated rebuild. Wheels contain only the `batchforecast_arima` package, its compiled `_kernel._lib` extension, package metadata, and license texts.
 
@@ -101,4 +101,5 @@ mean = forecast_series(y, spec, h=4)
 - Does not expose custom search parameters, exogenous regressors `X`, Box-Cox transforms, non-normal distributions, simulation paths, fit caching, or model serialization.
 - Native intervals are nominal two-sided normal model bounds (constant series return zero-width intervals). Actual coverage is not guaranteed, negative bounds are not clipped, and historical-error calibration is not included.
 - Runtime dependencies include `numpy`, `scipy`, `statsmodels`, `pandas` (used internally for seasonal decomposition helpers), `coreforecast` (imported by the extracted ARIMA kernel module), and the compiled native extension.
-- Source builds are configured for Linux, macOS, and MSVC, but local builds have only been tested on Linux x86_64 with CPython 3.12–3.14. These are not manylinux wheels.
+- The manual compatibility workflow builds and tests local wheels on Linux x64, Windows x64 (MSVC) and macOS (Apple Silicon and Intel) with standard CPython 3.12–3.14. This does not certify redistributable wheels.
+- For repeatable fits, record the numerical library builds and CPU dispatch as well as package versions. On Intel Mac use the OpenBLAS NumPy and SciPy wheels (macOS 10.x tags) instead of the macOS 14 Accelerate wheels; the latter showed run-to-run differences on the same series.

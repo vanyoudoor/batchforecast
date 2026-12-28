@@ -31,7 +31,7 @@ uv pip install --python "$py" "$wheels"/*.whl
 
 Build isolation installs `setuptools==84.2.1` and `pybind11==3.1.0`. Runtime dependencies are declared in `pyproject.toml` (`numpy==2.5.5`, `scipy==1.18.1`, `statsmodels==0.15.0`). The build uses portable C++20 flags with `EIGEN_MPL2_ONLY`, preserves IEEE-754 floating-point semantics (no `-ffast-math` or `/fp:fast`), keeps assertions enabled (`-UNDEBUG` / `/UNDEBUG`), and avoids machine-specific ISA flags (no `-march=native`).
 
-To avoid embedding build-host paths from assertion `__FILE__` strings into the compiled extension, `setup.py` remaps the Eigen, pybind11, CPython header roots and the package build root to neutral relative prefixes (`eigen`, `pybind11/include`, `python/include`, `batchforecast-ets`) via `-ffile-prefix-map` on GCC/Clang (tested with GCC on Linux x86_64) and `/experimental:deterministic` + `/pathmap:` on MSVC (untested in this stage).
+To avoid embedding build-host paths from assertion `__FILE__` strings into the compiled extension, `setup.py` remaps the Eigen, pybind11, CPython header roots and the package build root to neutral relative prefixes (`eigen`, `pybind11/include`, `python/include`, `batchforecast-ets`) via `-ffile-prefix-map` on GCC/Clang and `/experimental:deterministic` + `/pathmap:` with MSVC on Windows. Verify paths in any release binary separately.
 
 An sdist can be created without `EIGEN_INCLUDE_DIR` (since no compilation occurs during sdist generation) and includes all `cpp/` sources, headers, license texts, docs, and tests needed for an isolated rebuild. Wheels contain only the `batchforecast_ets` package, its compiled `_kernel._lib` extension, package metadata, and license texts.
 
@@ -104,4 +104,4 @@ mean = forecast_series(y, spec, h=4)
 - **Finite point forecasts do not guarantee finite diagnostics or intervals**: for example, `[0, 0, 0]` with `AutoETS(season_length=4)` and `h=2` yields finite point values with `aicc=inf`, while requesting `levels=[80]` fails because the interval bounds are non-finite.
 - Native intervals are nominal two-sided normal model bounds (constant series may produce zero-width or near-zero-width intervals). Actual coverage is not guaranteed, negative bounds are not clipped, and historical-error calibration is not included.
 - Runtime dependencies include `numpy`, `scipy`, `statsmodels`, and the compiled native extension.
-- Source builds are configured for Linux, macOS, and MSVC, but local builds have only been tested on Linux x86_64 with CPython 3.12–3.14. These are not manylinux wheels.
+- The manual compatibility workflow builds and tests local wheels on Linux x64, Windows x64 (MSVC) and macOS (Apple Silicon and Intel) with standard CPython 3.12–3.14. This does not certify redistributable wheels.
