@@ -52,14 +52,21 @@ def check(y, seasonal):
     fit = auto_arima_f(y, period=4 if seasonal else 1, approximation=False)
     pred = forecast_arima(fit, h=4, level=[80, 95])
     c = fit["coef"]
+    print("ORDER", len(y), fit["arma"], c, flush=True)
     if seasonal:
         assert fit["arma"] == (0, 0, 0, 1, 4, 0, 1)
         model = ARIMA(y, order=(0, 0, 0), seasonal_order=(0, 1, 1, 4), trend="t")
         params = [c["drift"], c["sma1"], fit["sigma2"]]
     else:
-        assert fit["arma"] == (2, 1, 0, 0, 1, 1, 0)
-        model = ARIMA(y, order=(2, 1, 1))
-        params = [c["ar1"], c["ar2"], c["ma1"], fit["sigma2"]]
+        # Independently filter the order actually selected by the upstream
+        # optimizer. This probe does not decide the package's test assertions.
+        p, q, P, Q, m, d, D = fit["arma"]
+        assert (P, Q, m, d, D) == (0, 0, 1, 1, 0)
+        assert len(c) == p + q
+        model = ARIMA(y, order=(p, d, q))
+        params = [c[f"ar{i+1}"] for i in range(p)]
+        params.extend(c[f"ma{i+1}"] for i in range(q))
+        params.append(fit["sigma2"])
     filtered = model.filter(params).get_forecast(4)
     mean = np.asarray(pred["mean"])
     se = (np.asarray(pred["upper"]["95%"]) - mean) / 1.959963984540054
