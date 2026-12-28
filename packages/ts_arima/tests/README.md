@@ -53,3 +53,22 @@ native intervals, or sorted absolute errors for three two-step calibration
 windows. Both standalone and table API tests use the same fixtures. The
 default Linux fixtures remain in the original test files. Do not update
 fixtures from the package under test or automatically accept new orders.
+
+**CPU dispatch is part of the numerical environment.** Two hosts with the
+same OS and wheel versions may take different optimization paths, occasionally
+even selecting different orders. On the Linux and Windows x64 hosted runners,
+CI checks both of the following:
+
+- Default BLAS dispatch: on the same machine, run the independent upstream
+  probe in a separate environment and compare the installed package's exact
+  orders and terms, AICc, four point forecasts and four interval levels.
+  A disagreement fails CI. No project code runs in the reference process.
+- Static regression: run the full installed suites using one BLAS thread
+  and `OPENBLAS_CORETYPE=Haswell` for environments with ARIMA. This is a
+  test-only reproducibility setting on AVX2/FMA3-capable x64 runners. Never
+  force an unsupported kernel. BatchForecast does not set CPU flags or
+  modify BLAS dispatch. Reproducing a frozen fixture on a different numerical
+  stack is not guaranteed.
+
+The default-dispatch check supplements the fixed expectations; it does not
+overwrite them. Neither path adjusts the 1e-6 absolute tolerance.

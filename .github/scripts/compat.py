@@ -81,6 +81,20 @@ def build():
         audit(model)
 
 
+def check_default_blas(python):
+    # No project wheels in the reference environment. Keep CPU dispatch at
+    # its default for both processes; these results never replace fixtures.
+    directory = WORK / "reference"
+    venv.create(directory, with_pip=True)
+    oracle = directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    run(oracle, "-I", "-m", "pip", "install", "--only-binary=:all:", "numpy==2.5.5",
+        "pandas==3.1.2", "scipy==1.18.1", "statsmodels==0.15.0", "coreforecast==0.0.20",
+        "utilsforecast==0.2.17")
+    records = WORK / "reference.json"
+    run(oracle, "-I", ".github/scripts/reference.py", records)
+    run(python, "-I", ".github/scripts/compare.py", records)
+
+
 def test(extras):
     name = "-".join(extras) or "base"
     directory = WORK / name
@@ -98,6 +112,17 @@ assert pathlib.Path(batchforecast.__file__).is_relative_to(sys.prefix)
 for model in ('ets', 'arima'):
     assert bool(importlib.util.find_spec('batchforecast_' + model)) == (model in sys.argv[1:])
 """, *extras)
+    if sys.platform in ("linux", "win32") and "arima" in extras:
+        if len(extras) == 2:
+            check_default_blas(python)
+        # Pin the BLAS microkernel only in the static regression processes.
+        # Never force an instruction set on hardware that lacks it.
+        run(python, "-I", "-c", """
+from numpy._core._multiarray_umath import __cpu_features__ as features
+assert features["AVX2"] and features["FMA3"], "Static x64 fixture needs AVX2/FMA3"
+""")
+        os.environ["OPENBLAS_CORETYPE"] = "Haswell"
+        print("Static ARIMA regression: OPENBLAS_CORETYPE=Haswell", flush=True)
     tests = ["tests", *(f"packages/{m}/tests" for m in BASE),
              *(f"packages/ts_{m}/tests" for m in extras)]
     report = WORK / f"{name}.xml"
@@ -126,6 +151,7 @@ if __name__ == "__main__":
             except subprocess.CalledProcessError:
                 failed.append(group or "base")
             finally:
+                os.environ.pop("OPENBLAS_CORETYPE", None)
                 print("::endgroup::", flush=True)
         if failed:
             sys.exit(f"Failed environments: {failed}")

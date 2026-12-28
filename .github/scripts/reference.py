@@ -13,8 +13,12 @@ from statsmodels.tsa.arima.model import ARIMA
 
 REV = "16c33ee2bf9a4699e7fb1b57902d396a1fd9c08d"
 SHA = "16b6a4e5e3808ac6f17aa0230c6ae767cfdd0435894743465bf6c17e419eb166"
-# Native extensions only, from StatsForecast 2.1.1 cp313 on PyPI.
+# Native extensions only, from StatsForecast 2.1.1 cp312-314 on PyPI.
 WHEELS = {
+    "a7eb73dd44a31c7a117297216a77083c3bafdcd5a97308f64a91f7a6b25b7ea3",
+    "e02982a9ad2d869450db35f5a531be5785ea89fa31e5be7f7af191540c018fe5",
+    "fce69a9ba74adf4ad8b3a48071dae9e50bc8313a30380ad20bc723e31cd6f58c",
+    "b00906992bba9c1ac779bf414801ad7f6df59754a1ab12c2869b1bc04de2cd0a",
     "20a08e87dbec02dcdd05842655e70c4d8ba7ee82e168354a51da699a8cf337f5",
     "964e7e6b1ae471972321519caaed6f758e7a841e2f001a1b51ee26ef7cbfb5bc",
     "3e160795172f33371d1a5976e817fa7d48c1a2e6aed956a672bb867e95504429",
@@ -70,19 +74,22 @@ def check(y, seasonal):
     filtered = model.filter(params).get_forecast(4)
     mean = np.asarray(pred["mean"])
     se = (np.asarray(pred["upper"]["95%"]) - mean) / 1.959963984540054
-    print("REFERENCE", json.dumps(dict(n=len(y), aicc=fit["aicc"], params=params,
-                                        mean=mean.tolist(), se=se.tolist())), flush=True)
+    record = dict(n=len(y), aicc=float(fit["aicc"]), params=list(map(float, params)),
+                  mean=mean.tolist(), se=se.tolist(), arma=list(map(int, fit["arma"])))
+    print("REFERENCE", json.dumps(record), flush=True)
     np.testing.assert_allclose(mean, filtered.predicted_mean, rtol=0, atol=1e-6)
     np.testing.assert_allclose(se, filtered.se_mean, rtol=0, atol=1e-6)
+    return record
 
 
 if __name__ == "__main__":
     prepare(Path(tempfile.mkdtemp()))
     t = np.arange(64)
     series = 40 + t * 0.15 + np.array([3., -2., 1., -2.])[t % 4] + np.random.default_rng(17).normal(size=64)
-    for n in (56, 58, 60, 62, 64):
-        check(series[:n].copy(), True)
+    records = [check(series[:n].copy(), True) for n in (56, 58, 60, 62, 64)]
     y = np.random.default_rng(17).normal(size=160)
     for i in range(1, len(y)):
         y[i] += .8 * y[i - 1]
-    check(y, False)
+    records.append(check(y, False))
+    if len(sys.argv) == 2:
+        Path(sys.argv[1]).write_text(json.dumps(records, allow_nan=False))
