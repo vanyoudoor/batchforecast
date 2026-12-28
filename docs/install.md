@@ -2,7 +2,21 @@
 
 Use a fresh standard CPython 3.12, 3.13, or 3.14 virtual environment. All seven projects use version `0.5.0`. Direct numerical dependencies are pinned to the tested versions (including NumPy 2.5.5 and pandas 3.1.2 for the main package). Keep other projects in separate environments if their requirements differ.
 
-## 1. Install from an index or wheel directory
+## 1. Install from GitHub Releases
+
+Download [BatchForecast-0.5.0-wheels.zip](https://github.com/vanyoudoor/batchforecast/releases/download/v0.5.0/BatchForecast-0.5.0-wheels.zip). Compare its SHA-256 with the release notes. Extract it and run **one** of the following from the directory containing `base.txt`:
+
+```bash
+# Base package and its four modules
+python -m pip install --only-binary=:all: -r base.txt
+
+# Alternatively, base plus AutoETS and AutoARIMA on Linux x86-64
+python -m pip install --only-binary=:all: -r linux.txt
+```
+
+The requirements files select local project wheels. Third-party dependencies still require an index or cache. Use `python -m pip check` after installation. The included `SHA256SUMS` covers the extracted files (run `sha256sum -c SHA256SUMS` on Linux).
+
+### Alternative: an index or local wheel directory
 
 These commands require an index hosting the release. If it is not available, use the source instructions below. Choose **one** profile:
 

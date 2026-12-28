@@ -2,7 +2,9 @@
 
 **Batch time series forecasting and automatic model selection in Python.**
 
-Forecast many time series from one table, or backtest candidate models to automatically pick the best one for each series. [中文](zh.md)
+Forecast many time series from one table, or backtest candidate models to automatically pick the best one for each series.
+
+[v0.5.0](https://github.com/vanyoudoor/batchforecast/releases/tag/v0.5.0) · CPython 3.12–3.14 · [Apache-2.0](LICENSE) · [中文](zh.md)
 
 ## Quick start
 
@@ -36,24 +38,24 @@ Pick your own candidate models, switch between daily dispatch and weekly purchas
 
 ## Installation
 
-Use a fresh standard CPython 3.12–3.14 environment. From an index hosting the release:
+Download the [0.5.0 wheel bundle](https://github.com/vanyoudoor/batchforecast/releases/download/v0.5.0/BatchForecast-0.5.0-wheels.zip), extract it, and open the folder containing `base.txt`. In a fresh standard CPython 3.12–3.14 environment, run:
 
 ```bash
-python -m pip install batchforecast
+python -m pip install --only-binary=:all: -r base.txt
 ```
 
 <details>
-<summary>Optional AutoETS and AutoARIMA wheels (Linux x86-64)</summary>
+<summary>Include AutoETS and AutoARIMA (Linux x86-64)</summary>
 
-Requires glibc 2.34+ and a compatible C++ runtime. To install both without a compiler:
+Requires glibc 2.34+ and a compatible C++ runtime. Use this instead to install the base package and both models without a compiler:
 
 ```bash
-python -m pip install --only-binary=:all: "batchforecast[ets,arima]"
+python -m pip install --only-binary=:all: -r linux.txt
 ```
 
 </details>
 
-For [source installs and local wheels](docs/install.md), including native builds on other platforms (C++20 and Eigen 3.4.1), see the installation guide. Check [platform notes](docs/compatibility.md) before installing AutoARIMA on Intel Mac.
+The bundle includes the project wheels. Third-party dependencies still need an index or cache. On other platforms, [build the optional models from source](docs/install.md). Read the [platform notes](docs/compatibility.md) before installing AutoARIMA on Intel Mac.
 
 ## Why BatchForecast?
 
