@@ -1,0 +1,97 @@
+# Provenance, Licensing, and Modification Log
+
+This document records the upstream sources, build-time header dependencies, bundled license texts, and per-file modifications for `batchforecast-ets` (`import batchforecast_ets`, `0.5.0rc1` internal trial).
+
+> **Review status:** This notice records technical provenance and observed license texts for internal release-candidate preparation only. It does **not** represent a completed legal or licensing review, and final distribution clearance remains pending.
+
+## Upstream Sources and Build-Time Header Dependencies
+
+### 1. Nixtla/statsforecast (adapted Python and C++ sources)
+
+- License: Apache License, Version 2.0 (see [LICENSE](LICENSE), `Copyright 2022 Nixtla`).
+- Pinned commit: `16c33ee2bf9a4699e7fb1b57902d396a1fd9c08d`
+- Repository URL: `https://github.com/Nixtla/statsforecast/tree/16c33ee2bf9a4699e7fb1b57902d396a1fd9c08d`
+- Source archive SHA-256: `16b6a4e5e3808ac6f17aa0230c6ae767cfdd0435894743465bf6c17e419eb166`
+- Runtime independence: `batchforecast-ets` does not depend on installing `statsforecast` or keeping the upstream source tree at runtime.
+
+### 2. Eigen 3.4.1 (build-time C++ header-only dependency)
+
+- Source tree is **not** bundled in the sdist or wheel; it must be supplied explicitly via `EIGEN_INCLUDE_DIR` when building from source.
+- Version pinning: **Eigen 3.4.1** is pinned by the release process (commit and archive hash below); `setup.py` checks only that `EIGEN_INCLUDE_DIR` exists and contains `Eigen/Dense`, and does **not** automatically verify the Eigen version.
+- **Binary wheel notice:** Because Eigen is a C++ template library, code and inline definitions from Eigen headers are compiled into the binary extension (`batchforecast_ets._kernel._lib`) distributed in wheels.
+- Pinned version: **Eigen 3.4.1** (`EIGEN_WORLD_VERSION 3`, `EIGEN_MAJOR_VERSION 4`, `EIGEN_MINOR_VERSION 1` in `Eigen/src/Core/util/Macros.h`).
+- Pinned commit: `9df21dc8b4b576a7aa5c0094daa8d7e8b8be60f0`
+- Corresponding source URL: `https://gitlab.com/libeigen/eigen/-/tree/9df21dc8b4b576a7aa5c0094daa8d7e8b8be60f0`
+- Corresponding source archive URL: `https://gitlab.com/libeigen/eigen/-/archive/9df21dc8b4b576a7aa5c0094daa8d7e8b8be60f0/eigen-9df21dc8b4b576a7aa5c0094daa8d7e8b8be60f0.tar.gz`
+- Source archive SHA-256: `a6f56b13dcbdfebaa995a80acf92ece024e3932e614afbd0b196036509a3f8b0`
+- License constraint: Compiled with `EIGEN_MPL2_ONLY` defined (per Eigen `COPYING.README`) so the compiler rejects any LGPL- or GPL-licensed Eigen header.
+- Bundled license texts:
+  - `licenses/eigen/COPYING.MPL2` (Mozilla Public License 2.0, primary Eigen license)
+  - `licenses/eigen/COPYING.BSD` (Intel Corporation BSD-3-Clause text)
+- Additional header-level notices observed in the Linux CPython 3.13 compile header audit (161 unique Eigen headers included by `cpp/module.cpp` and `cpp/ets.cpp`):
+  - `Eigen/src/Core/util/MKL_support.h`: BSD-3-Clause (`Copyright (c) 2011, Intel Corporation. All rights reserved.`), matching `licenses/eigen/COPYING.BSD`.
+  - `Eigen/src/Core/arch/Default/BFloat16.h`: Apache-2.0 (`Copyright 2017 The TensorFlow Authors. All Rights Reserved.`), covered by `LICENSE` (Apache-2.0).
+  - `Eigen/src/Core/arch/Default/Half.h`: MPL-2.0 with an embedded permissive notice for conversion routines (`Copyright (c) Fabian Giesen, 2016. All rights reserved. Redistribution and use in source and binary forms, with or without modification, are permitted.`).
+  - `Eigen/src/Core/MathFunctions.h`: MPL-2.0 (`Copyright (c) 2021, NVIDIA CORPORATION. All rights reserved.`, alongside Eigen author notices).
+- Note: The exact set of included Eigen headers may vary across compilers, standard libraries, architectures, and operating systems; re-audit headers on each build target before external distribution.
+
+### 3. pybind11 3.1.0 (build-time C++ header-only dependency)
+
+- Source tree is **not** bundled in the sdist or wheel; PEP 517 build isolation installs `pybind11==3.1.0`.
+- **Binary wheel notice:** pybind11 is a header-only C++ library whose templates and inline binding definitions are compiled into the binary extension (`batchforecast_ets._kernel._lib`) distributed in wheels.
+- License: BSD-3-Clause (see `licenses/pybind11/LICENSE`, `Copyright (c) 2016 Wenzel Jakob <wenzel.jakob@epfl.ch>, All rights reserved.`).
+- Individual pybind11 headers include contributor copyright notices (including `The Pybind Development Team`, `The pybind Community`, and `Meta Platforms, Inc. and affiliates`) referencing the pybind11 `LICENSE` file.
+- Upstream project: `https://github.com/pybind/pybind11` (PyPI `pybind11==3.1.0`).
+
+### 4. Other Build/Runtime Components (Not Bundled)
+
+- `setuptools==84.2.1` (MIT): PEP 517 build backend only; not compiled into or bundled in wheels.
+- `numpy==2.5.5`, `scipy==1.18.1`, `statsmodels==0.15.0`: external runtime dependencies installed separately; not bundled in the sdist or wheel.
+- Platform C/C++ runtime libraries (for example, `libstdc++`, `libc++`, or MSVC runtime libraries) may be dynamically linked depending on the target toolchain and OS.
+
+## Per-File Source and Modification Log
+
+| Package file | Upstream source | Modifications |
+|---|---|---|
+| `LICENSE` | `Nixtla/statsforecast` `LICENSE` | Retained verbatim (Apache-2.0, `Copyright 2022 Nixtla`) |
+| `licenses/eigen/COPYING.MPL2` | Eigen 3.4.1 `COPYING.MPL2` | Copied verbatim |
+| `licenses/eigen/COPYING.BSD` | Eigen 3.4.1 `COPYING.BSD` | Copied verbatim |
+| `licenses/pybind11/LICENSE` | `pybind11==3.1.0` `LICENSE` | Copied verbatim |
+| `cpp/distributions.h` | `include/statsforecast/distributions.h` | Added top provenance comment only; code unchanged |
+| `cpp/nelder_mead.h` | `include/statsforecast/nelder_mead.h` | Added top provenance comment only; code unchanged |
+| `cpp/ets.cpp` | `src/ets.cpp` | 1) Added top provenance/modification comment; 2) Added `py::module_local()` to `py::enum_<Component>`, `py::enum_<Criterion>`, and `py::enum_<dist::Distribution>` to isolate pybind11 type registration from other extensions; numerical algorithm unchanged |
+| `cpp/module.cpp` | `src/statsforecast.cpp` (rewritten) | Registers only `ets::init(m)` and removes all non-ETS model families |
+| `src/batchforecast_ets/_kernel/ets.py` | `python/statsforecast/ets.py` | 1) Added top provenance/modification comment; 2) Removed `etssimulate()` and `simulate_ets()` (and updated `__all__`) to drop `statsforecast.simulation.sample_errors` callbacks; 3) Replaced the Classes 4/5 Monte Carlo simulation fallback in `_compute_pred_intervals()` with an explicit `ValueError`; 4) Imported `_calculate_intervals`, `_VALID_DISTRIBUTIONS`, and `results` from sibling `.distributions` instead of `.utils`; remaining algorithm code unchanged |
+| `src/batchforecast_ets/_kernel/distributions.py` | `python/statsforecast/distributions.py` + `python/statsforecast/utils.py` (excerpt) | Inlined the 5 ETS-required definitions from `utils.py` (`results`, `Distribution`, `_VALID_DISTRIBUTIONS`, `_quantiles`, `_calculate_intervals`) to remove `utils.py` and `utilsforecast` dependencies; kept strictly private inside `batchforecast-ets`; updated docstring to reflect package renaming |
+| `src/batchforecast_ets/_kernel/__init__.py` | New file | One-line package docstring |
+| `src/batchforecast_ets/__init__.py` | New file | Re-exports public API |
+| `src/batchforecast_ets/models.py` | New file | Standalone single-series `AutoETS` wrapper; updated missing-extension error text to `batchforecast-ets` / `batchforecast_ets` |
+| `pyproject.toml`, `setup.py`, `MANIFEST.in` | New files | PEP 517/621/639 packaging metadata (`batchforecast-ets` `0.5.0rc1`, `>=3.12,<3.15`), explicit `EIGEN_INCLUDE_DIR` path/header check (version pinned by release process), `EIGEN_MPL2_ONLY`, portable C++20 flags with neutral path-prefix remapping (`-ffile-prefix-map` on GCC/Clang; `/experimental:deterministic` + `/pathmap:` on MSVC, untested) |
+| `tests/test_ts_ets.py`, `tests/test_long_horizon.py`, `tests/README.md` | New files | Standalone unit tests (imports updated to `batchforecast_ets`) and English test criteria documentation |
+| `README.md`, `NOTICE.md` | New files | English package documentation, provenance, and modification log |
+
+## Additional notices for included headers
+
+The pybind11 3.1.0 header `pybind11/detail/function_ref.h` carries a BSD-style
+notice (Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.)
+and references the LLVM Project (`Apache-2.0 WITH LLVM-exception`).
+See `licenses/pybind11/LICENSE` and the Apache License in `LICENSE`.
+Exception text: https://spdx.org/licenses/LLVM-exception.html
+
+```
+---- LLVM Exceptions to the Apache 2.0 License ----
+
+   As an exception, if, as a result of your compiling your source code, portions
+   of this Software are embedded into an Object form of such source code, you
+   may redistribute such embedded portions in such Object form without complying
+   with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
+
+   In addition, if you combine or link compiled forms of this Software with
+   software that is licensed under the GPLv2 ("Combined Software") and if a
+   court of competent jurisdiction determines that the patent provision (Section
+   3), the indemnity provision (Section 9) or other Section of the License
+   conflicts with the conditions of the GPLv2, you may retroactively and
+   prospectively choose to deem waived or otherwise exclude such Section(s) of
+   the License, but only in their entirety and only with respect to the Combined
+   Software.
+```

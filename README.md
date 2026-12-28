@@ -12,6 +12,17 @@ Forecast many time series from a single table, or test candidate models on past 
 python -m pip install ./packages/series_plan ./packages/ts_baselines ./packages/ts_calibration ./packages/ts_eval .
 ```
 
+**Optional: AutoETS and AutoARIMA** (not part of the base install). Tested on Linux x86_64 only.
+
+After installing the base packages above, build and install either (or both) optional packages from the local source tree. Supply an external Eigen 3.4.1 header directory containing `Eigen/Dense` via `EIGEN_INCLUDE_DIR` (the build never downloads Eigen automatically; requires a C++20 compiler):
+
+```bash
+export EIGEN_INCLUDE_DIR=/path/to/eigen-3.4.1
+python -m pip install ./packages/ts_ets ./packages/ts_arima
+```
+
+When installing from a local wheel directory or index containing the optional wheels, use `batchforecast[ets]`, `batchforecast[arima]`, or `batchforecast[ets,arima]`.
+
 ## Quick Start
 
 Forecast the next 7 days for three stores using the built-in synthetic sales data. No files needed.
@@ -40,7 +51,7 @@ Each row shows one store’s selected model and forecast total for the next 7 da
 
 ## Why BatchForecast?
 
-BatchForecast grew out of work on [StatsForecast](https://github.com/Nixtla/statsforecast) as an independent project. This release excludes the native packages adapted from upstream and does not depend on StatsForecast.
+BatchForecast grew out of work on [StatsForecast](https://github.com/Nixtla/statsforecast) as an independent project. The five base distributions exclude the native packages adapted from upstream and do not depend on StatsForecast; optional `batchforecast-ets` (`AutoETS`) and `batchforecast-arima` (`AutoARIMA`) are separate local preparation packages.
 
 **Use the full workflow from backtesting and per-series model selection to batch forecasting, or integrate just the modules you need into an existing project.**
 
@@ -284,6 +295,8 @@ Install the full table-oriented project or pick any standalone module on its own
 | [`batchforecast_eval`](packages/ts_eval/README.md) | Standalone module (in `base`) | Align forecasts with actuals, score errors, and pick the winner | Standard library |
 | [`batchforecast_calibration`](packages/ts_calibration/README.md) | Standalone module (in `base`) | Estimate per-step prediction intervals from past errors | Standard library |
 | [`batchforecast_series_plan`](packages/series_plan/README.md) | Standalone module (in `base`) | Validate time axes, build future grids, and split backtest windows | NumPy |
+| [`batchforecast_ets`](packages/ts_ets/README.md) | Standalone module (outside `base`) | Single-series AutoETS forecasts, native intervals and diagnostics | NumPy, SciPy, statsmodels |
+| [`batchforecast_arima`](packages/ts_arima/README.md) | Standalone module (outside `base`) | Single-series AutoARIMA forecasts, native intervals and diagnostics | NumPy, SciPy, statsmodels, pandas, coreforecast |
 
 ## Models
 
@@ -293,8 +306,29 @@ Install the full table-oriented project or pick any standalone module on its own
 | `SeasonalNaive` | Data with a repeating cycle (weekly, yearly, etc.) | `base` | ✓ | ✓ |
 | `WindowAverage` | Noisy series where a recent rolling mean is steadier | `base` | ✓ | — |
 | `CrostonClassic`, `CrostonSBA`, `TSB` | Slow-moving items with many zero-sales periods | `base` | ✓ | — |
+| `AutoETS` | Automatic error-trend-season selection | `ets` extra (`batchforecast-ets==0.5.0rc1`) | ✓ | ✓ |
+| `AutoARIMA` | Automatic differencing and stepwise AICc ARIMA selection | `arima` extra (`batchforecast-arima==0.5.0rc1`) | ✓ | ✓ |
 
-This release does not include AutoARIMA or AutoETS.
+The five base distributions exclude `AutoETS` and `AutoARIMA`. Both live in standalone optional packages (`batchforecast-ets` and `batchforecast-arima`) present in this source tree and loaded lazily only when explicitly imported or passed as genuine instances from their own packages. They can be installed independently or together:
+
+```python
+import numpy as np
+import pandas as pd
+from batchforecast import AutoARIMA, AutoETS, Forecaster, SeasonalNaive
+
+t = np.arange(64)
+y = (
+    40
+    + t * 0.15
+    + np.array([3.0, -2.0, 1.0, -2.0])[t % 4]
+    + np.random.default_rng(17).normal(size=len(t))
+)
+df = pd.DataFrame({"unique_id": ["S1"] * 64, "ds": np.arange(1, 65), "y": y})
+
+fc = Forecaster(models=[SeasonalNaive(4), AutoARIMA(4), AutoETS(4)], freq=1)
+res = fc.select_forecast(df, h=4, n_windows=2, step_size=4, levels=[80])
+print(res.summary)
+```
 
 Prediction intervals show a plausible range around each forecast. For models without native intervals, pass `levels=[90], calibration_windows=2` in the table API to estimate per-step intervals from historical errors (requires sufficient history).
 

@@ -1,4 +1,4 @@
-"""Resolve each built-in baseline candidate."""
+"""Resolve each candidate once per batch, loading only its model package."""
 
 from __future__ import annotations
 
@@ -29,6 +29,26 @@ class _Candidate:
         return result.mean, result.lower, result.upper
 
 
+def _load_batchforecast_arima():
+    try:
+        import batchforecast_arima
+    except ModuleNotFoundError as exc:
+        if exc.name == "batchforecast_arima":
+            return None
+        raise
+    return batchforecast_arima
+
+
+def _load_batchforecast_ets():
+    try:
+        import batchforecast_ets
+    except ModuleNotFoundError as exc:
+        if exc.name == "batchforecast_ets":
+            return None
+        raise
+    return batchforecast_ets
+
+
 def _resolve_candidate(name: str, spec: Any) -> _Candidate | None:
     if isinstance(spec, (batchforecast_baselines.Naive, batchforecast_baselines.SeasonalNaive)):
         return _Candidate(
@@ -50,4 +70,18 @@ def _resolve_candidate(name: str, spec: Any) -> _Candidate | None:
             batchforecast_baselines.forecast_series, batchforecast_baselines.forecast_with_intervals,
             supports_native=False, non_negative=True,
         )
+
+    package = type(spec).__module__.partition(".")[0]
+    if package == "batchforecast_arima":
+        arima = _load_batchforecast_arima()
+        if arima is not None and isinstance(spec, arima.AutoARIMA):
+            return _Candidate(
+                name, spec, arima.required_history(spec), arima.forecast_series, arima.fit_and_forecast
+            )
+    if package == "batchforecast_ets":
+        ets = _load_batchforecast_ets()
+        if ets is not None and isinstance(spec, ets.AutoETS):
+            return _Candidate(
+                name, spec, ets.required_history(spec), ets.forecast_series, ets.fit_and_forecast
+            )
     return None

@@ -1,23 +1,31 @@
-This distribution (batchforecast 0.5.0rc1) contains only the five base
-components:
+The five base distributions (0.5.0rc1) contain only:
   - batchforecast
   - batchforecast-series-plan
   - batchforecast-baselines
   - batchforecast-calibration
   - batchforecast-eval
 
-These five base components do not include Nixtla/statsforecast source files or
-optional native extension packages (AutoARIMA / AutoETS).
+These five base distributions do not include Nixtla/statsforecast source files,
+optional native extension packages (AutoARIMA / AutoETS), or Eigen headers.
+
+Distinction between the root repository source tree and the five base distributions:
+This repository source tree also contains two separate optional native extension
+packages, neither of which is included in the five base distributions or published:
+  - packages/ts_ets (batchforecast-ets==0.5.0rc1, optional `ets` extra in
+    pyproject.toml; local preparation only). See packages/ts_ets/NOTICE.md,
+    packages/ts_ets/LICENSE, and packages/ts_ets/licenses/ for its provenance,
+    modified portions of Nixtla/statsforecast, Eigen 3.4.1 (-DEIGEN_MPL2_ONLY),
+    and pybind11 3.1.0 notices.
+  - packages/ts_arima (batchforecast-arima==0.5.0rc1, optional `arima` extra in
+    pyproject.toml; local preparation only). See packages/ts_arima/NOTICE.md,
+    packages/ts_arima/LICENSE, and packages/ts_arima/licenses/ for its provenance,
+    modified portions of Nixtla/statsforecast, Eigen 3.4.1 (-DEIGEN_MPL2_ONLY),
+    pybind11 3.1.0 (including header-level notices), and external runtime
+    dependencies (including pandas and coreforecast).
+
+Licensing and legal review for the optional native packages remains pending.
 
 Attribution note for the separate upstream project history:
-The companion optional native extension packages (not included in this release
-or distribution) contain modified portions of Nixtla/statsforecast:
-
   Copyright 2022 Nixtla
   Licensed under the Apache License, Version 2.0.
   Upstream: https://github.com/Nixtla/statsforecast/tree/16c33ee2bf9a4699e7fb1b57902d396a1fd9c08d
-
-Those optional native packages also reference Eigen headers at build time only
-(compiled with -DEIGEN_MPL2_ONLY). None of those optional native packages,
-adapted Nixtla/statsforecast files, or Eigen headers are included in this
-batchforecast release.

@@ -6,6 +6,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
+from importlib.util import find_spec
 from math import fsum
 from typing import Any
 
@@ -267,6 +268,56 @@ def _iter_origin(
         yield candidate.name, preds, lo, hi
 
 
+def _has_module(name: str) -> bool:
+    try:
+        return find_spec(name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def _unsupported_spec_message(name: str, spec: Any, *, index: int | None = None) -> str:
+    loc = f" at index {index}" if index is not None else ""
+    spec_type = type(spec).__name__
+    package = type(spec).__module__.partition(".")[0]
+    if spec_type == "AutoARIMA":
+        if package in ("ts_arima", "ts_ets"):
+            return (
+                f"unsupported model spec for {name!r}{loc}; "
+                f"legacy module {package!r} is not supported; "
+                "use batchforecast_arima via `batchforecast[arima]`"
+            )
+        if package == "batchforecast_arima" and not _has_module("batchforecast_arima"):
+            return (
+                f"unsupported model spec for {name!r}{loc}; "
+                "AutoARIMA requires optional package batchforecast-arima "
+                "(install with `batchforecast[arima]`)"
+            )
+        return (
+            f"unsupported model spec for {name!r}{loc}; "
+            "only AutoARIMA instances from the installed batchforecast-arima package are supported"
+        )
+    if spec_type == "AutoETS":
+        if package in ("ts_ets", "ts_arima"):
+            return (
+                f"unsupported model spec for {name!r}{loc}; "
+                f"legacy module {package!r} is not supported; "
+                "use batchforecast_ets via `batchforecast[ets]`"
+            )
+        if package == "batchforecast_ets" and not _has_module("batchforecast_ets"):
+            return (
+                f"unsupported model spec for {name!r}{loc}; "
+                "AutoETS requires optional package batchforecast-ets "
+                "(install with `batchforecast[ets]`)"
+            )
+        return (
+            f"unsupported model spec for {name!r}{loc}; "
+            "only AutoETS instances from the installed batchforecast-ets package are supported"
+        )
+    if index is not None:
+        return f"unsupported model spec for {name!r}{loc}; only built-in model instances are supported"
+    return f"unsupported model spec for {name!r}"
+
+
 def _validate_models(models: Mapping[str, Any]) -> tuple[_Candidate, ...]:
     if not isinstance(models, dict) or len(models) == 0:
         raise _InvalidOption("models", "models must be a non-empty dict")
@@ -289,14 +340,7 @@ def _validate_models(models: Mapping[str, Any]) -> tuple[_Candidate, ...]:
                     f"model spec for {name!r} is a class ({spec.__name__}); instantiate it (e.g. {spec.__name__}())",
                     model=name,
                 )
-            spec_type = type(spec).__name__
-            if spec_type in ("AutoARIMA", "AutoETS"):
-                raise _InvalidOption(
-                    "models",
-                    f"unsupported model spec for {name!r}; {spec_type} is not available in this release of batchforecast",
-                    model=name,
-                )
-            raise _InvalidOption("models", f"unsupported model spec for {name!r}", model=name)
+            raise _InvalidOption("models", _unsupported_spec_message(name, spec), model=name)
         validated.append(candidate)
     return tuple(validated)
 

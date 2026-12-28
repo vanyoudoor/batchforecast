@@ -1,0 +1,9 @@
+include LICENSE
+include NOTICE.md
+include README.md
+include pyproject.toml
+include setup.py
+recursive-include licenses *
+recursive-include cpp *.cpp *.h
+recursive-include tests *.py *.md
+global-exclude __pycache__ *.py[cod] *.so *.pyd *.dylib

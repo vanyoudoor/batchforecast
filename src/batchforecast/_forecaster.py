@@ -144,14 +144,11 @@ def _models(models):
                 name = type(item).__name__
                 candidate = api._resolve_candidate(name, item)
                 if candidate is None:
-                    detail = (
-                        f"unsupported model spec for {name!r} at index {index}; "
-                        f"{name} is not available in this release of batchforecast"
-                        if name in ("AutoARIMA", "AutoETS")
-                        else f"unsupported model spec for {name!r} at index {index}; "
-                        "only built-in model instances are supported"
+                    raise api._InvalidOption(
+                        "models",
+                        api._unsupported_spec_message(name, item, index=index),
+                        model=name,
                     )
-                    raise api._InvalidOption("models", detail, model=name)
                 if name in result:
                     raise api._InvalidOption(
                         "models",

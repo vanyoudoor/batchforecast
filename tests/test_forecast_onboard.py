@@ -108,30 +108,48 @@ def test_bare_model_list_autonames_orders_and_snapshots():
 def test_bare_model_list_does_not_load_or_probe_optional_packages(monkeypatch):
     import types
 
-    # Base models must not import optional ts_arima / ts_ets.
+    # Base models must not import optional ts_arima / ts_ets / batchforecast_arima / batchforecast_ets.
     proc = _run_python("""
 import sys
 from batchforecast import Forecaster, Naive, SeasonalNaive, WindowAverage
 fc = Forecaster(models=[Naive(), SeasonalNaive(7), WindowAverage(14)], freq="D")
 assert "ts_arima" not in sys.modules
 assert "ts_ets" not in sys.modules
+assert "batchforecast_arima" not in sys.modules
+assert "batchforecast_ets" not in sys.modules
 assert list(fc.models) == ["Naive", "SeasonalNaive", "WindowAverage"]
 """)
     assert proc.returncode == 0, proc.stderr
 
-    # Even if same-named third-party/fake modules are loaded, Forecaster rejects them clearly.
+    # Even if same-named third-party/legacy modules are loaded, Forecaster rejects them clearly.
     fake_arima = types.ModuleType("ts_arima")
     fake_arima.AutoARIMA = type("AutoARIMA", (), {"__module__": "ts_arima.models"})
     fake_ets = types.ModuleType("ts_ets")
     fake_ets.AutoETS = type("AutoETS", (), {"__module__": "ts_ets.models"})
+    other_arima = type("AutoARIMA", (), {"__module__": "other_pkg.models"})
+    other_ets = type("AutoETS", (), {"__module__": "other_pkg.models"})
     monkeypatch.setitem(sys.modules, "ts_arima", fake_arima)
     monkeypatch.setitem(sys.modules, "ts_ets", fake_ets)
 
-    for fake_spec in (fake_arima.AutoARIMA(), fake_ets.AutoETS()):
-        with pytest.raises(ForecastError) as info:
-            Forecaster(models=[fake_spec], freq=1)
-        assert info.value.code == "invalid_option"
-        assert "not available in this release of batchforecast" in str(info.value)
+    with pytest.raises(ForecastError) as info:
+        Forecaster(models=[fake_arima.AutoARIMA()], freq=1)
+    assert info.value.code == "invalid_option"
+    assert "legacy module 'ts_arima'" in str(info.value)
+
+    with pytest.raises(ForecastError) as info:
+        Forecaster(models=[other_arima()], freq=1)
+    assert info.value.code == "invalid_option"
+    assert "installed batchforecast-arima package" in str(info.value)
+
+    with pytest.raises(ForecastError) as info:
+        Forecaster(models=[fake_ets.AutoETS()], freq=1)
+    assert info.value.code == "invalid_option"
+    assert "legacy module 'ts_ets'" in str(info.value)
+
+    with pytest.raises(ForecastError) as info:
+        Forecaster(models=[other_ets()], freq=1)
+    assert info.value.code == "invalid_option"
+    assert "installed batchforecast-ets package" in str(info.value)
 
 
 def test_no_legacy_top_level_aliases_when_installed():

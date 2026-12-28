@@ -19,6 +19,14 @@ dependencies = [
     "batchforecast-eval==0.5.0rc1",
 ]
 
+[project.optional-dependencies]
+ets = [
+    "batchforecast-ets==0.5.0rc1",
+]
+arima = [
+    "batchforecast-arima==0.5.0rc1",
+]
+
 [tool.uv.build-backend]
 module-name = "batchforecast"
 

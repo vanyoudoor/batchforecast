@@ -12,6 +12,17 @@
 python -m pip install ./packages/series_plan ./packages/ts_baselines ./packages/ts_calibration ./packages/ts_eval .
 ```
 
+**可选安装：AutoETS 和 AutoARIMA**（不含于基础版）。仅在 Linux x86_64 上验证过。
+
+装好上述基础包后，如需从本地源码树构建安装任一或两个可选包，需准备 C++20 编译器并通过 `EIGEN_INCLUDE_DIR` 显式指定含 `Eigen/Dense` 的外置 Eigen 3.4.1 头文件根目录（构建过程不会自动下载 Eigen）：
+
+```bash
+export EIGEN_INCLUDE_DIR=/path/to/eigen-3.4.1
+python -m pip install ./packages/ts_ets ./packages/ts_arima
+```
+
+若从包含可选 wheel 的本地目录或索引安装，可使用 `batchforecast[ets]`、`batchforecast[arima]` 或 `batchforecast[ets,arima]`。
+
 ## Quick Start
 
 用内置的三店模拟销量预测未来 7 天，不需要准备文件。
@@ -40,7 +51,7 @@ print(fc.select_forecast(sales, h=7).summary)
 
 ## 为什么选择 BatchForecast？
 
-BatchForecast 是源自 [StatsForecast](https://github.com/Nixtla/statsforecast) 的独立衍生项目。本版不包含改编自上游的原生模型包，也不依赖 StatsForecast。
+BatchForecast 是源自 [StatsForecast](https://github.com/Nixtla/statsforecast) 的独立衍生项目。五个基础发行物不包含改编自上游的原生模型包，也不依赖 StatsForecast；可选 `batchforecast-ets`（`AutoETS`）与 `batchforecast-arima`（`AutoARIMA`）均为独立的本地准备包。
 
 **你可以用它完成从回测、逐商品选模到批量预测的整个流程，也可以只取需要的模块，接入已有项目。**
 
@@ -284,6 +295,8 @@ A 因缺期失败后，旧结果会从缓存中移除，这一批只返回 B。�
 | [`batchforecast_eval`](packages/ts_eval/README.md) | 独立模块（含于 `base`） | 把预测和真实值对齐打分，自动选出误差最小的模型 | 仅标准库 |
 | [`batchforecast_calibration`](packages/ts_calibration/README.md) | 独立模块（含于 `base`） | 根据历史预测误差，估算未来各步的上下界 | 仅标准库 |
 | [`batchforecast_series_plan`](packages/series_plan/README.md) | 独立模块（含于 `base`） | 检查时间列是否连续，生成未来网格与回测窗口 | NumPy |
+| [`batchforecast_ets`](packages/ts_ets/README.md) | 独立模块（不含于 `base`） | 单序列 AutoETS 预测、原生区间与诊断 | NumPy, SciPy, statsmodels |
+| [`batchforecast_arima`](packages/ts_arima/README.md) | 独立模块（不含于 `base`） | 单序列 AutoARIMA 预测、原生区间与诊断 | NumPy, SciPy, statsmodels, pandas, coreforecast |
 
 ## 模型能力
 
@@ -293,8 +306,29 @@ A 因缺期失败后，旧结果会从缓存中移除，这一批只返回 B。�
 | `SeasonalNaive` | 有固定周期（如每周、每年重复） | `base` | ✓ | ✓ |
 | `WindowAverage` | 短期波动大，取最近几期平均更稳 | `base` | ✓ | — |
 | `CrostonClassic`, `CrostonSBA`, `TSB` | 很多期销量为零的慢销/间歇商品 | `base` | ✓ | — |
+| `AutoETS` | 自动选择误差/趋势/季节组件 | `ets` extra（`batchforecast-ets==0.5.0rc1`） | ✓ | ✓ |
+| `AutoARIMA` | 自动差分与逐步 AICc 选阶 ARIMA | `arima` extra（`batchforecast-arima==0.5.0rc1`） | ✓ | ✓ |
 
-本版不包含 AutoARIMA 或 AutoETS。
+五个基础发行物不包含 `AutoETS` 或 `AutoARIMA`。两者位于本仓源码树内的独立可选包 `batchforecast-ets` 与 `batchforecast-arima` 中（仅在显式导入或传入对应包真实实例时按需加载），可单独安装，也可同场使用：
+
+```python
+import numpy as np
+import pandas as pd
+from batchforecast import AutoARIMA, AutoETS, Forecaster, SeasonalNaive
+
+t = np.arange(64)
+y = (
+    40
+    + t * 0.15
+    + np.array([3.0, -2.0, 1.0, -2.0])[t % 4]
+    + np.random.default_rng(17).normal(size=len(t))
+)
+df = pd.DataFrame({"unique_id": ["S1"] * 64, "ds": np.arange(1, 65), "y": y})
+
+fc = Forecaster(models=[SeasonalNaive(4), AutoARIMA(4), AutoETS(4)], freq=1)
+res = fc.select_forecast(df, h=4, n_windows=2, step_size=4, levels=[80])
+print(res.summary)
+```
 
 预测区间给出未来可能的波动范围。对于未自带区间的模型，在表格接口中传入 `levels=[90], calibration_windows=2` 即可用历史误差自动估算（需有足够的历史数据，区间按每期分别给出）。
 

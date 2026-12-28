@@ -1,0 +1,10 @@
+# Local build products from the optional C++ packages
+/packages/ts_arima/build/
+/packages/ts_ets/build/
+/packages/ts_arima/src/*.egg-info/
+/packages/ts_ets/src/*.egg-info/
+*.so
+*.pyd
+*.whl
+__pycache__/
+.pytest_cache/

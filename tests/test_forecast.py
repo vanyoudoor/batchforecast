@@ -24,7 +24,7 @@ def test_base_exports_without_optional_packages(monkeypatch):
     import types
 
     # Even if unrelated/third-party ts_arima or ts_ets modules exist, batchforecast
-    # must never probe or import them, and must reject AutoARIMA/AutoETS clearly.
+    # must never probe or import them, and must reject legacy ts_arima / ts_ets clearly.
     fake_arima = types.ModuleType("ts_arima")
     fake_arima.AutoARIMA = type("AutoARIMA", (), {"__module__": "ts_arima.models"})
     fake_ets = types.ModuleType("ts_ets")
@@ -40,15 +40,62 @@ def test_base_exports_without_optional_packages(monkeypatch):
         "forecast", "backtest", "select_forecast", "EntityFailure",
         "SelectForecastBatchResult", "select_forecast_batch", "SelectForecastSession",
     }
-    with pytest.raises(ImportError, match="AutoARIMA is not available in this release of batchforecast"):
-        from batchforecast import AutoARIMA
-    with pytest.raises(ImportError, match="AutoETS is not available in this release of batchforecast"):
-        from batchforecast import AutoETS
 
     df = _two_store_shuffled()
-    for name, cls in (("a", fake_arima.AutoARIMA), ("e", fake_ets.AutoETS)):
-        with pytest.raises(ValueError, match="not available in this release of batchforecast"):
-            forecast(df, models={name: cls()}, freq=1, h=2)
+    with pytest.raises(ValueError, match="legacy module 'ts_arima'"):
+        forecast(df, models={"a": fake_arima.AutoARIMA()}, freq=1, h=2)
+    with pytest.raises(ValueError, match="legacy module 'ts_ets'"):
+        forecast(df, models={"e": fake_ets.AutoETS()}, freq=1, h=2)
+
+    # Impostors from unrelated modules must also be rejected.
+    impostor_arima = type("AutoARIMA", (), {"__module__": "other_pkg.models"})()
+    with pytest.raises(ValueError, match="installed batchforecast-arima package"):
+        forecast(df, models={"a": impostor_arima}, freq=1, h=2)
+    impostor_ets = type("AutoETS", (), {"__module__": "other_pkg.models"})()
+    with pytest.raises(ValueError, match="installed batchforecast-ets package"):
+        forecast(df, models={"e": impostor_ets}, freq=1, h=2)
+
+    # Simulate batchforecast_arima and batchforecast_ets being genuinely absent.
+    with monkeypatch.context() as ctx:
+        ctx.setitem(sys.modules, "batchforecast_arima", None)
+        with pytest.raises(ImportError, match=r"batchforecast\[arima\]"):
+            from batchforecast import AutoARIMA
+        fake_new_arima = type("AutoARIMA", (), {"__module__": "batchforecast_arima.models"})()
+        with pytest.raises(ValueError, match=r"batchforecast\[arima\]"):
+            forecast(df, models={"a": fake_new_arima}, freq=1, h=2)
+
+    with monkeypatch.context() as ctx:
+        ctx.setitem(sys.modules, "batchforecast_ets", None)
+        with pytest.raises(ImportError, match=r"batchforecast\[ets\]"):
+            from batchforecast import AutoETS
+        fake_new_ets = type("AutoETS", (), {"__module__": "batchforecast_ets.models"})()
+        with pytest.raises(ValueError, match=r"batchforecast\[ets\]"):
+            forecast(df, models={"e": fake_new_ets}, freq=1, h=2)
+
+    # Broken optional installs (missing transitive dependency or stub lacking model class)
+    # must propagate their real error instead of claiming the extra is not installed.
+    for mod_name, cls_name, dep_name, extra in (
+        ("batchforecast_arima", "AutoARIMA", "coreforecast", "batchforecast[arima]"),
+        ("batchforecast_ets", "AutoETS", "scipy", "batchforecast[ets]"),
+    ):
+        with monkeypatch.context() as ctx:
+            broken = types.ModuleType(mod_name)
+
+            def _missing_dep(name, _dep=dep_name):
+                raise ModuleNotFoundError(f"No module named {_dep!r}", name=_dep)
+
+            broken.__getattr__ = _missing_dep
+            ctx.setitem(sys.modules, mod_name, broken)
+            with pytest.raises(ModuleNotFoundError, match=dep_name) as info:
+                getattr(__import__("batchforecast"), cls_name)
+            assert info.value.name == dep_name
+
+        with monkeypatch.context() as ctx:
+            stub = types.ModuleType(mod_name)
+            ctx.setitem(sys.modules, mod_name, stub)
+            with pytest.raises(ImportError, match=f"cannot import name {cls_name!r}") as info:
+                getattr(__import__("batchforecast"), cls_name)
+            assert extra not in str(info.value)
 
 
 def _two_store_shuffled() -> pd.DataFrame:

@@ -3,7 +3,7 @@
 Table-oriented forecasting entry point for `pandas.DataFrame` panels, coordinating the four base modules: `batchforecast_series_plan`, `batchforecast_baselines`, `batchforecast_calibration`, and `batchforecast_eval`.
 
 - **Base exports**: `Naive`, `SeasonalNaive`, `WindowAverage`, `CrostonClassic`, `CrostonSBA`, and `TSB`. The last four support point forecasts or explicit historical-error calibrated intervals only (no native intervals); the last three require nonnegative observations.
-- This release excludes AutoARIMA and AutoETS and requires no extension build.
+- **Optional `AutoETS` (`ets` extra) and `AutoARIMA` (`arima` extra)**: Require the separate standalone packages `batchforecast-ets==0.5.0rc1` and `batchforecast-arima==0.5.0rc1` (in the repository source tree, not in the five base distributions; local preparation only, not published, no cross-platform guarantee yet). The five base distributions remain pure Python, require no extension build, and keep `__all__` unchanged. Both optional models are loaded lazily only when explicitly imported (`from batchforecast import AutoETS` / `AutoARIMA`) or when a genuine instance from `batchforecast_ets` / `batchforecast_arima` is passed; legacy `ts_ets` / `ts_arima` and impostor classes are rejected, and broken optional installs or missing transitive dependencies propagate their original error instead of reporting the extra as missing. Both can be installed independently or together via `batchforecast[ets,arima]`.
 - **Stateless and compatible**: Star imports preserve the legacy function entry points; `Forecaster`, `ForecastError`, `Prediction`, `Evaluation`, `Selection`, and `friendly_errors` must be imported explicitly.
 
 ## Quick Examples
@@ -54,7 +54,7 @@ res = select_forecast(df, models=models, freq=1, h=2, n_windows=2, step_size=1, 
 
 `Forecaster(*, models, freq)` stores a read-only configuration snapshot with no fitted state and retains no data across calls:
 
-- `models`: A non-empty `dict`, a `list` of `(name, spec)` 2-tuples, or a `list` of built-in model instances (for example, `[Naive(), SeasonalNaive(7), WindowAverage(14)]`). Instance lists derive names from class names; duplicate class names raise an error prompting explicit aliases (via a `dict` or tuple list). Mixed styles, empty containers, model classes, and non-built-in objects are rejected. Specs are copied in input order (first listed wins ties); optional models are not probed or lazily loaded in this release. Duplicate keys already overwritten in a `dict` before the call cannot be detected.
+- `models`: A non-empty `dict`, a `list` of `(name, spec)` 2-tuples, or a `list` of built-in model instances (for example, `[Naive(), SeasonalNaive(7), WindowAverage(14)]`, or `[AutoARIMA(4), AutoETS(4)]` when `batchforecast-arima` and `batchforecast-ets` are installed). Instance lists derive names from class names; duplicate class names raise an error prompting explicit aliases (via a `dict` or tuple list). Mixed styles, empty containers, model classes, legacy `ts_arima` / `ts_ets` or impostor classes, and non-built-in objects are rejected. Specs are copied in input order (first listed wins ties). Base models never import or probe optional packages; candidates from the `batchforecast_arima` or `batchforecast_ets` namespace trigger a lazy import to verify their type, and `SelectForecastSession` tracks their implementation bindings whenever they are included. Duplicate keys already overwritten in a `dict` before the call cannot be detected.
 - `freq`: Normalized frequency (`1` and `"1"` both normalize to integer `1`; calendar frequencies are `"D"`, `"h"`, `"ME"`, and `"W-MON"`..`"W-SUN"`). Integer periods are distinct from calendar dates; floats, booleans, surrounding whitespace, and leading zeros are rejected, and frequencies are never guessed.
 - `.models` property: Detached read-only mapping (mutating the returned object does not affect `Forecaster`).
 
@@ -261,7 +261,7 @@ Per-entity isolation is enabled only via explicit `select_forecast_batch` (same 
 
 ## Current Limitations
 
-- Supports only `Naive`, `SeasonalNaive`, `WindowAverage`, `CrostonClassic`, `CrostonSBA`, and `TSB`. Custom search parameters, exogenous variables, Box-Cox transforms, `conformal_error`, coverage scoring, and persistent caching are not included.
+- Supports the six base models listed above and optional [`AutoETS(season_length=1)`](../packages/ts_ets/README.md) and [`AutoARIMA(season_length=1)`](../packages/ts_arima/README.md). Custom search parameters, exogenous variables, Box-Cox transforms, `conformal_error`, coverage scoring, and persistent caching are not included.
 - **Zero-width intervals at minimum history**: With only 1 point for `Naive` or `p` points for `SeasonalNaive(p)`, native intervals have no lag differences and therefore return zero width; this does not mean the forecast has no risk.
 - **No calibration fallback**: When `calibration_windows=K` is enabled, insufficient history at any origin or failure in any inner fit raises an error directly (or isolates the entity) without shrinking windows or falling back to native intervals. With small `K`, multiple confidence levels may share identical widths; actual coverage is not guaranteed.
 - Intervals are two-sided nominal levels and negative bounds are not clipped.

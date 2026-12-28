@@ -38,19 +38,27 @@ __all__ = [
 ]
 
 
-_UNAVAILABLE_MODELS = {
-    "AutoARIMA": (
-        "AutoARIMA is not available in this release of batchforecast "
-        "(optional native extension packages are not included)."
-    ),
-    "AutoETS": (
-        "AutoETS is not available in this release of batchforecast "
-        "(optional native extension packages are not included)."
-    ),
-}
-
-
 def __getattr__(name: str):
-    if message := _UNAVAILABLE_MODELS.get(name):
-        raise ImportError(message)
+    if name == "AutoARIMA":
+        try:
+            from batchforecast_arima import AutoARIMA
+        except ModuleNotFoundError as exc:
+            if exc.name == "batchforecast_arima":
+                raise ImportError(
+                    "AutoARIMA requires optional package batchforecast-arima; install it with "
+                    "`batchforecast[arima]` (local 0.5.0rc1 preparation; not published yet)."
+                ) from exc
+            raise
+        return AutoARIMA
+    if name == "AutoETS":
+        try:
+            from batchforecast_ets import AutoETS
+        except ModuleNotFoundError as exc:
+            if exc.name == "batchforecast_ets":
+                raise ImportError(
+                    "AutoETS requires optional package batchforecast-ets; install it with "
+                    "`batchforecast[ets]` (local 0.5.0rc1 preparation; not published yet)."
+                ) from exc
+            raise
+        return AutoETS
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -108,6 +108,10 @@ class SelectForecastSession:
             "batchforecast_eval",
             "batchforecast_calibration",
         }
+        self._packages.update(
+            type(c.spec).__module__.partition(".")[0]
+            for c in self._options.model_items
+        )
         self._state = (_implementation(self._packages), {})
 
     def __reduce__(self):
