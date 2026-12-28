@@ -1,6 +1,7 @@
 # Source: Nixtla/statsforecast (Apache-2.0) commit 16c33ee2bf9a4699e7fb1b57902d396a1fd9c08d
 # File: python/statsforecast/ets.py
 # Local modifications:
+#   - Avoid subtracting nearly equal squares in Class 2 forecast variance.
 #   - Removed etssimulate() and simulate_ets() (and updated __all__) to remove
 #     runtime callbacks into statsforecast.simulation.sample_errors.
 #   - Replaced the Classes 4/5 Monte Carlo simulation fallback in
@@ -1027,14 +1028,16 @@ def pegelsfcast_C(h, obj, npaths=None, level=None, bootstrap=None):
 
 
 def _compute_sigmah(pf, h, sigma, cvals):
-    theta = np.full(h, np.nan)
-    theta[0] = pf[0] ** 2
-
+    # theta = pf**2 + propagated. The original expression
+    # (1 + sigma) * theta - pf**2 loses the variance of near-perfect fits
+    # and can even go negative when scalar and vector squares round differently.
+    theta = np.square(pf)
+    propagated = np.zeros(h)
     for k in range(1, h):
-        sum_val = cvals[:k] ** 2 @ theta[:k][::-1]
-        theta[k] = pf[k] ** 2 + sigma * sum_val
+        propagated[k] = sigma * (cvals[:k] ** 2 @ theta[:k][::-1])
+        theta[k] += propagated[k]
 
-    return (1 + sigma) * theta - pf**2
+    return sigma * theta + propagated
 
 
 def _class3models(

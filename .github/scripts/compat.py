@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tarfile
 import venv
+import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -64,7 +65,7 @@ def audit(model):
 
 
 def build():
-    print(sys.version, platform.platform(), platform.machine(), flush=True)
+    print(sys.version, platform.platform(), platform.machine(), platform.processor(), flush=True)
     expected = "arm64" if os.environ["TARGET_OS"] == "macos-15" else "x86_64"
     assert platform.machine().lower().replace("amd64", "x86_64") == expected
     WORK.mkdir()
@@ -99,8 +100,15 @@ for model in ('ets', 'arima'):
 """, *extras)
     tests = ["tests", *(f"packages/{m}/tests" for m in BASE),
              *(f"packages/ts_{m}/tests" for m in extras)]
-    run(python, "-IB", "-m", "pytest", "-q", "-rs", "--import-mode=importlib",
+    report = WORK / f"{name}.xml"
+    run(python, "-IB", "-m", "pytest", "-q", "-rfEs", "--junitxml", report, "--import-mode=importlib",
         "-p", "no:cacheprovider", "-o", "pythonpath=", *tests)
+    suite, = ET.parse(report).iter("testsuite")
+    count, skips = int(suite.get("tests")), int(suite.get("skipped"))
+    if len(extras) == 2 and skips:
+        raise RuntimeError("Unexpected skip with both native packages installed")
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+        print(f"- {name}: {count - skips} passed, {skips} skipped", file=summary)
     if len(extras) in (0, 2):
         for script in ("examples/first.py", "examples/updates.py"):
             run(python, "-I", script)

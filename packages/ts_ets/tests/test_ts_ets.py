@@ -177,3 +177,18 @@ def test_integer_options_reject_durations():
             forecast_series([1, 2], spec, h=bad)
         with pytest.raises(ValueError, match="level"):
             fit_and_forecast([1, 2], spec, h=1, levels=[bad])
+
+
+def test_class_two_variance_near_perfect_fit():
+    # Scalar and vector squares can differ by an ulp on some CPUs.
+    pf = np.array([4.999999999999997, 7.96560443700367, 3.0])
+    original = pf.copy()
+    c = np.array([0.5, 0.25, 0.125])
+    for sigma in (0., 1e-32, 0.01):
+        a, b, d = original ** 2
+        u = sigma * c[0] ** 2 * a
+        v = sigma * (c[0] ** 2 * (b + u) + c[1] ** 2 * a)
+        expected = [sigma * a, sigma * (b + u) + u, sigma * (d + v) + v]
+        actual = kernel_ets._compute_sigmah(pf, 3, sigma, c)
+        np.testing.assert_allclose(actual, expected, rtol=1e-15, atol=0)
+        np.testing.assert_array_equal(pf, original)

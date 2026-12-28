@@ -22,8 +22,14 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        os: ${{ fromJSON(inputs.platform == 'all' && '["ubuntu-24.04","windows-2025","macos-15","macos-15-intel"]' || fromJSON('{"ubuntu-24.04":"ubuntu-24.04","windows-2025":"windows-2025","macos-15":"macos-15","macos-15-intel":"macos-15-intel"}')[inputs.platform] && format('["{0}"]', inputs.platform)) }}
-        python: ${{ fromJSON(inputs.versions == 'all' && '["3.12","3.13","3.14"]' || inputs.versions == '3.12 + 3.14' && '["3.12","3.14"]' || format('["{0}"]', inputs.versions)) }}
+        os: >-
+          ${{ fromJSON(inputs.platform == 'all'
+              && '["ubuntu-24.04","windows-2025","macos-15","macos-15-intel"]'
+              || format('["{0}"]', inputs.platform)) }}
+        python: >-
+          ${{ fromJSON(inputs.versions == 'all' && '["3.12","3.13","3.14"]'
+              || inputs.versions == '3.12 + 3.14' && '["3.12","3.14"]'
+              || format('["{0}"]', inputs.versions)) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:

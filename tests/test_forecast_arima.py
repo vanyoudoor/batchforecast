@@ -1,5 +1,7 @@
 """Integration tests for optional batchforecast-arima (AutoARIMA) wiring."""
 
+from pathlib import Path
+from runpy import run_path
 from importlib.util import find_spec
 import sys
 import types
@@ -71,6 +73,12 @@ def _reference_df() -> pd.DataFrame:
         + np.random.default_rng(17).normal(size=len(t))
     )
     return pd.DataFrame({"unique_id": ["S1"] * 64, "ds": np.arange(1, 65), "y": y})
+
+
+_platform = run_path(str(Path(__file__).resolve().parents[1] / "packages/ts_arima/tests/platform_refs.py"))
+if _platform["run"] is not None:
+    _C_REFS = {f"arima_{n}": _platform["native"](n) for n in (56, 60, 64)}
+    _E_ARIMA_REF = _platform["calibrated"](_reference_df()["y"].to_numpy())
 
 
 def test_select_forecast_with_auto_arima_and_seasonal_naive():

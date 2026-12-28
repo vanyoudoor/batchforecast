@@ -31,3 +31,25 @@ For the second independent filter use the code above with
 The test selects the closer complete reference by maximum point difference
 and checks every point and bound against that one fit at the original 1e-6
 absolute tolerance. Mixing steps or interval widths across fixtures is invalid.
+
+## Hosted platform references
+
+Floating-point differences in the numerical optimizer can affect the fitted
+parameters. In particular, do not compare an Apple Silicon fit against just
+the Linux x86-64 parameter estimates. The repository's manual
+`.github/scripts/reference.py` probe runs outside the project installation:
+it uses the pinned upstream Python sources, the matching platform's
+StatsForecast 2.1.1 CPython 3.13 binary extension (both archives checked by
+SHA-256), and a separate statsmodels filter of the selected order with those
+coefficients. It checks the point forecasts and standard errors independently
+to 1e-6 absolute precision. This checks filtering, not search optimality.
+
+`platform_refs.py` records the probe's upstream means and standard errors for
+the 56/60/64-observation seasonal series and the 160-observation nonseasonal
+series. The 58/62 entries are the first two means for calibration. These
+are static fixtures, selected by system and CPU, not by inspecting the model
+under test. All intervals are derived from the same fit: normal quantiles for
+native intervals, or sorted absolute errors for three two-step calibration
+windows. Both standalone and table API tests use the same fixtures. The
+default Linux fixtures remain in the original test files. Do not update
+fixtures from the package under test or automatically accept new orders.

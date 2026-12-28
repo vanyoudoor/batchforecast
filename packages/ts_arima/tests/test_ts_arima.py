@@ -1,3 +1,5 @@
+from pathlib import Path
+from runpy import run_path
 import numpy as np
 import pytest
 
@@ -47,6 +49,11 @@ def test_auto_arima_matches_pinned_three_reference_runs():
             "hi-95": [54.918140950436246, 49.0758927365348, 52.178970492913, 50.29655600535629],
         },
     ]
+
+    platform_refs = run_path(str(Path(__file__).with_name("platform_refs.py")))
+    if platform_refs["run"] is not None:
+        for ref in refs:
+            ref.update(platform_refs["native"](ref["n"]))
 
     y = _reference_series()
     spec = AutoARIMA(season_length=4)

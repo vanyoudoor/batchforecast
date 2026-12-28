@@ -259,6 +259,7 @@ def test_batch_ets_tiny_history_is_local():
     good = pd.DataFrame(dict(unique_id="B", ds=np.arange(1, 41), y=np.arange(40.0) % 4 + 3.0))
     opts = dict(models={"ets": AutoETS(4)}, freq=1, h=3, levels=[80], n_windows=1)
     batch = select_forecast_batch(pd.concat([short, good]), **opts)
+    assert len(batch.failures) == 1, batch.failures
     failure, = batch.failures
     assert (failure.entity_id, failure.code, failure.stage) == ("A", "computation_failed", "native")
     assert failure.context["model"] == "ets" and failure.context["cutoff"] == 6

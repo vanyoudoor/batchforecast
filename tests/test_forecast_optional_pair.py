@@ -1,5 +1,7 @@
 """Dual-model integration tests when both batchforecast-ets and batchforecast-arima are installed."""
 
+from pathlib import Path
+from runpy import run_path
 from importlib.util import find_spec
 import subprocess
 import sys
@@ -30,6 +32,9 @@ _ARIMA_64 = {
     "lo-80": [51.415060886410735, 45.572812672509286, 48.67589042888749, 46.793475941330776],
     "hi-80": [54.184986046981216, 48.34273783307977, 51.44581558945797, 49.563401101901256],
 }
+_platform = run_path(str(Path(__file__).resolve().parents[1] / "packages/ts_arima/tests/platform_refs.py"))
+if _platform["run"] is not None:
+    _ARIMA_64 = _platform["native"](64)
 _ETS_64 = {
     "mean": [52.616531393800834, 47.250450451725534, 50.06196987109878, 48.082632078482966],
     "lo-80": [51.24090037580427, 45.87481939849159, 48.68633873876584, 46.70700080569402],

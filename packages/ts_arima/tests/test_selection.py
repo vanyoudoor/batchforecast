@@ -2,6 +2,8 @@
 
 from statistics import NormalDist, mean, stdev
 
+from pathlib import Path
+from runpy import run_path
 import numpy as np
 import pytest
 
@@ -41,6 +43,10 @@ def test_nonseasonal_search_and_four_step_distribution():
             np.array([1.0368930123, 1.2252707063, 1.3740049162, 1.4717899119]),
         ),
     ]
+    platform_refs = run_path(str(Path(__file__).with_name("platform_refs.py")))
+    if platform_refs["run"] is not None:
+        mean_ref, se_ref = platform_refs["run"][160]
+        references = [(np.array(mean_ref), np.array(se_ref))]
     center, se = min(references, key=lambda ref: np.max(np.abs(result.mean - ref[0])))
     _check_normal(result, center, se)
 
