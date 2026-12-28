@@ -1,25 +1,25 @@
-# `batchforecast_calibration`：逐步历史误差校准
+# `batchforecast_calibration`: Per-Step Historical-Error Calibration
 
-发行名：`batchforecast-calibration`。
+Distribution name: `batchforecast-calibration`.
 
-仅依赖 Python 标准库的独立预测区间校准模块（也可直接接收一维/二维 `numpy.ndarray`）。
+Standalone prediction-interval calibration module depending only on the Python standard library (also accepts 1D/2D `numpy.ndarray` inputs directly).
 
-## 职责与边界
+## Scope and Boundaries
 
-- 给定单次点预测向量 `point_forecast`（长度 `h`）、非负历史绝对误差矩阵 `abs_errors`（形状 `K × h`，`K >= 2`）与整数置信水平 `levels`（`1..99`），按默认 `conformal_distribution` 规则逐预测步生成双侧校准区间。
-- 逐步独立计算，不跨步汇总、不插值、不裁负值。
-- 不运行模型、不切分时间窗、不识别实体或时间戳，不依赖 `pandas`、项目或其他业务包。
+- Given a point forecast vector `point_forecast` (length `h`), a nonnegative matrix of historical absolute errors `abs_errors` (shape `K × h`, `K >= 2`), and integer confidence levels `levels` (`1..99`), produces two-sided calibrated intervals independently for each horizon step using the default `conformal_distribution` rule.
+- Computed step by step with no cross-step pooling, interpolation, or clipping of negative bounds.
+- Does not run models, split time windows, or recognize entities or timestamps. Does not depend on `pandas`, the main project, or any sibling package.
 
-## 校准规则
+## Calibration Rule
 
-对第 `j` 步，构造 `2K` 个对称样本 `m[j] ± abs_errors[i][j]` 并升序排列；水平 `L`（`1..99`）取 1 起的第 `k_lo`、`k_hi` 个值：
+For horizon step `j`, form the `2K` symmetric values `m[j] ± abs_errors[i][j]` and sort them in ascending order. For level `L` (`1..99`), pick the 1-based `k_lo`-th and `k_hi`-th order statistics:
 
-- 下界秩：`clamp(floor((2K + 1) * (100 - L) / 200), 1, 2K)`
-- 上界秩：`clamp(ceil((2K + 1) * (100 + L) / 200), 1, 2K)`
+- Lower rank: `clamp(floor((2K + 1) * (100 - L) / 200), 1, 2K)`
+- Upper rank: `clamp(ceil((2K + 1) * (100 + L) / 200), 1, 2K)`
 
-全程使用整数整除避免浮点越秩。
+Exact integer division is used throughout to avoid floating-point rank drift.
 
-## 快速示例
+## Quick Example
 
 ```python
 from batchforecast_calibration import calibrate_intervals
@@ -33,30 +33,30 @@ res = calibrate_intervals(
 # res.lower[80] == (11.0, 10.0), res.upper[80] == (31.0, 32.0)
 ```
 
-## 公开接口
+## Public API
 
-| 函数 / 类型 | 签名与返回值 |
+| Function / Type | Signature and return type |
 |---|---|
 | `calibrate_intervals` | `calibrate_intervals(point_forecast, abs_errors, levels) -> CalibratedIntervals` |
 
-### `CalibratedIntervals` 字段
+### `CalibratedIntervals` fields
 
-- `lower`：只读映射（`MappingProxyType[int, tuple[float, ...]]`），键为升序 `int` 水平，值为长度 `h` 的元组。
-- `upper`：同上，对应上界。
+- `lower`: Read-only mapping (`MappingProxyType[int, tuple[float, ...]]`) keyed by ascending `int` levels, with `h`-tuples of floats.
+- `upper`: Same structure for upper bounds.
 
-## 输入约束
+## Input Constraints
 
-- `point_forecast`：非空一维有限实数序列（长度 `h`，拒绝布尔、映射、字符串/字节容器）。
-- `abs_errors`：形状 `K × h`（`K >= 2`）的非负有限实数二维序列；拒绝负值、非有限值、布尔值与不齐行。
-- `levels`：非空、无重复的 `1..99` 整数序列（内部按升序组织输出）。
-- `-0.0` 统一归为 `0.0`。
+- `point_forecast`: Non-empty 1D sequence of finite real numbers (length `h`; rejects booleans, mappings, and string/bytes containers).
+- `abs_errors`: 2D sequence of shape `K × h` (`K >= 2`) containing nonnegative finite real numbers; rejects negatives, non-finite values, booleans, and ragged rows.
+- `levels`: Non-empty sequence of unique integers in `1..99` (returned in ascending order).
+- `-0.0` normalizes to `0.0`.
 
-## 失败语义
+## Failure Semantics
 
-输入非法（维度、长度不齐、负误差、`K < 2`、非有限值、布尔、非法或重复水平）或对称样本计算产生非有限值时，统一抛出普通 `ValueError`（无结构化原因码）。
+Invalid inputs (wrong dimensions, mismatched lengths, negative errors, `K < 2`, non-finite values, booleans, or invalid/duplicate levels) and non-finite symmetric sample values raise plain `ValueError` (no structured error code).
 
-## 当前限制
+## Current Limitations
 
-- 仅实现默认 `conformal_distribution` 对称逐步经验分布区间；不支持 `conformal_error`、插值分位数或跨步汇总。
-- 短样本（如 `K=2`、`K=3`）下多个置信水平可能落入相同秩而给出同宽区间；区间为经验分布名义水平，不保证实际覆盖率。
-- 调用方需自行保证历史前缀无泄漏、内层扩窗长度一致并预检 `K` 个验证段。
+- Implements only the default `conformal_distribution` symmetric per-step empirical distribution rule; `conformal_error`, interpolated quantiles, and cross-step pooling are not supported.
+- With small `K` (such as `K=2` or `K=3`), multiple confidence levels may land on identical ranks and return identical interval widths. Levels are nominal empirical levels with no coverage guarantee.
+- Callers are responsible for leak-free historical prefixes, consistent inner expanding-window lengths, and prechecking all `K` calibration windows.

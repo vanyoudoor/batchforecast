@@ -1,16 +1,16 @@
-# 从历史销量到下期计划 · BatchForecast
+# From Historical Sales to Next-Period Plan · BatchForecast
 
-新接入建议用 **Forecaster**。第 2–5 节演示函数接口、换数据与排错。旧预览脚本请先把主包导入名从 `forecast` 改为 `batchforecast`，函数和方法名不变。
+**`Forecaster`** is the recommended entry point for new code. Sections 2–5 demonstrate the legacy function API, swapping in your own data, and troubleshooting. Older preview scripts should update the main package import from `forecast` to `batchforecast`; function and method names are unchanged.
 
-## 1　核对、安装、开跑
+## 1. Check, Install, and Run
 
-请先按[安装说明](zh.md#安装)在新环境中安装基础版。运行示例脚本时请从源码根目录开始。
+Follow the [installation instructions](README.md#installation) to install the base edition in a fresh environment. Run the example scripts from the source root directory.
 
-## 新接入：Forecaster
+## Recommended Entry Point: `Forecaster`
 
-用同一份模型配置预测、回测和选模。以下七段 Python 按顺序运行：将代码依次放入同一个 `plan.py`，执行 `python -I plan.py`。方法签名可用 `help(Forecaster)` 查看。
+Use a single model configuration for forecasting, backtesting, and model selection. The seven Python snippets below run sequentially: place them in order into a single `plan.py` and run `python -I plan.py`. Check method signatures anytime with `help(Forecaster)`.
 
-### 先预测，再加界
+### Forecast first, then add intervals
 
 ```python
 import pandas as pd
@@ -19,22 +19,22 @@ from batchforecast import Forecaster, Naive
 one = pd.DataFrame({"unique_id": ["A"]*6, "ds": [1,2,3,4,5,6], "y": [2,8,2,8,2,8]})
 solo = Forecaster(models={"last": Naive()}, freq=1)
 p = solo.forecast(one, h=2)
-print(p.points)                        # 第 7、8 期各 8
+print(p.points)                        # Periods 7 and 8 are both 8
 q = solo.forecast(one, h=2, levels=[90])
 assert p.points.equals(q.points)
-print(q.intervals)                     # 不请求时为 None
+print(q.intervals)                     # None when levels is omitted
 ```
 
-| 检查项 | 要求 |
+| Check | Requirement |
 |---|---|
-| 输入 | 正好三列：同类型的 `unique_id`（字符串或整数）、连续时间 `ds`、有限数值 `y`。不自动使用价格等额外列。 |
-| 频率 | 期号用 `1` 或 `"1"`，不是日历日。无时区日、整点、月末、周锚频分别用 `"D"`、`"h"`、`"ME"`、`"W-MON"` 至 `"W-SUN"`。 |
-| CSV | 先配置频率，再用 `fc.read_csv(path)`。支持 UTF-8（含 BOM）、`~` 和 Path，保留 `001`、`NA` 等字符串编号。坏行不跳过；时间连续性、重复期、截止与名单在相应预测或回测调用中检查。 |
-| 数据 | 自带合成示例可 `from batchforecast.datasets import sales`（3 店 × 56 天日销量，重复修改实验请先 `sales.copy()`）。不会污染 `batchforecast` 顶层、不联网、不读文件、无随机依赖。 |
-| 报错 | 脚本中显式导入 `from batchforecast import friendly_errors`，用 `with friendly_errors():` 包住配置、读表和预测。遇到 `ForecastError` 时输出单行提示并以非零状态退出；其他异常正常抛出。 |
-| 区间 | 水平为 1–99 的不重复整数，原生界可能为负。`CrostonClassic` 等无原生区间的模型需同时指定 `levels` 和至少 2 个校准窗 `calibration_windows`，并备足历史。 |
+| Input | Exactly three columns: homogeneous `unique_id` (strings or integers), consecutive `ds`, and finite numeric `y`. Extra columns such as price are never used automatically. |
+| Frequency | Use `1` or `"1"` for integer periods (not calendar dates). Use `"D"`, `"h"`, `"ME"`, and `"W-MON"` through `"W-SUN"` for timezone-naive daily, hourly, month-end, and weekly-anchor dates. |
+| CSV | Configure `freq` first, then call `fc.read_csv(path)`. Supports UTF-8 (with optional BOM), `~`, and `Path`, preserving string IDs such as `"001"` and `"NA"`. Bad rows are never skipped; continuity, duplicates, cutoffs, and rosters are checked when calling forecast or backtest methods. |
+| Data | Built-in synthetic example: `from batchforecast.datasets import sales` (3 stores × 56 days of daily sales; call `sales.copy()` before mutating in repeated experiments). Does not pollute top-level `batchforecast`, access the network, read files, or depend on randomness. |
+| Errors | Import `from batchforecast import friendly_errors` explicitly and wrap setup, reading, and forecasting in `with friendly_errors():`. `ForecastError` prints a single-line hint and exits non-zero; other exceptions propagate normally. |
+| Intervals | Levels are unique integers in `1–99`; native bounds may be negative. Models without native intervals (such as `CrostonClassic`) require both `levels` and `calibration_windows>=2`, along with sufficient history. |
 
-### 两店各选一条路径
+### Select a separate path for each store
 
 ```python
 from batchforecast import ForecastError, SeasonalNaive
@@ -42,10 +42,10 @@ from batchforecast import ForecastError, SeasonalNaive
 two = pd.concat([one, one.assign(unique_id="B", y=[1,2,3,4,5,6])], ignore_index=True)
 fc = Forecaster(models=[("last", Naive()), ("cycle", SeasonalNaive(2))], freq=1)
 candidates = fc.forecast(two, h=2)
-assert candidates.points is None       # 还没选，不能把第一列当胜者
+assert candidates.points is None       # Not selected yet; never treat the first column as the winner
 print(candidates.future)
 plan = dict(h=2, n_windows=2, step_size=2)
-print(fc.backtest(two, **plan).scores) # 只想回看时用；下行不需要先运行这行
+print(fc.backtest(two, **plan).scores) # Useful when inspecting backtests only; not required before the next line
 r = fc.select_forecast(two, **plan, expected_cutoff=6, levels=[90])
 print(r)
 assert r.status == "ok"
@@ -54,13 +54,13 @@ print(r.points)
 print(r.intervals)
 ```
 
-按第 2、4 期末可见的历史各预测两步。每店每法比较 4 点 MAE（也可选 metric="mse"），完全同分取配置中在前的候选。**默认按逐点误差选**。若未来长度和每窗长度不同，另给 backtest_h。`Forecaster` 的 `select_forecast`、`backtest` 和 `session` 均可省略 `n_windows` 与 `step_size`：两者都省略时默认 **4 窗不重叠**（`step_size=backtest_h`，`backtest_h` 默认同 `h`）；只传 `step_size` 时仍为 4 窗并按传入步长推进；为兼容旧调用，**显式传 `n_windows` 且省略 `step_size` 时步长仍为 `1`**（可能重叠，同一目标日的不同起报分别计分）。显式传 `None` 或布尔仍报错；历史不足不静默缩窗，会提示减少 `n_windows` 或补数据。r.history 有实况和候选值，r.scores 的 selected 是标记，r.points 的 y_hat 才是采用值，点界按 unique_id、ds、model 对齐。多候选直接 forecast 时，只有 future 和按需的 future_intervals，没有采用路径。
+Two-step forecasts are produced from history visible at the ends of periods 2 and 4. Each store and model is scored by 4-point MAE (or pass `metric="mse"`), with exact ties going to the earlier candidate in the configuration. **Per-point error is the default.** If the future horizon differs from each backtest window length, pass `backtest_h`. In `Forecaster.select_forecast`, `backtest`, and `session`, both `n_windows` and `step_size` may be omitted: when both are omitted, the default is **4 non-overlapping windows** (`step_size=backtest_h`, where `backtest_h` defaults to `h`); when only `step_size` is passed, `n_windows` remains `4` with the caller's stride; for backward compatibility, **passing `n_windows` while omitting `step_size` keeps `step_size=1`** (windows may overlap, and different origins predicting the same target date are scored separately). Passing `None` or booleans explicitly still raises an error; insufficient history never shrinks windows silently and instead prompts you to reduce `n_windows` or add more data. `r.history` holds actuals and candidate forecasts, `r.scores` marks the winner with `selected`, `r.points` carries the adopted `y_hat`, and point intervals align by `unique_id`, `ds`, and `model`. Calling `forecast` with multiple candidates returns only `future` and optional `future_intervals`, with no selected path.
 
-普通调用只留模型和频率，不保存上一批数据。候选支持三种写法：有序字典、二元组列表 `[("last", Naive()), ("cycle", SeasonalNaive(2))]`，以及内置模型实例列表 `[Naive(), SeasonalNaive(7), WindowAverage(14)]`（按类名自动取名）。重复类名会报错并提示改用显式别名；不接受混合写法、空容器、模型类或非内置对象。动态来源用字典或二元组列表：重复键进字典时 Python 已覆盖，库无法发现；别名必须为非空字符串、唯一且不与保留名冲突（例如 ds、y、model、selected）。
+Regular calls retain only models and frequency, never the previous batch. Candidates support three forms: an ordered `dict`, a list of 2-tuples `[("last", Naive()), ("cycle", SeasonalNaive(2))]`, or a list of built-in model instances `[Naive(), SeasonalNaive(7), WindowAverage(14)]` (named automatically after each class). Duplicate class names raise an error prompting explicit aliases; mixed styles, empty containers, model classes, and non-built-in objects are rejected. Use a `dict` or tuple list for dynamic configs (note that duplicate keys overwritten before constructing a `dict` cannot be detected by the library). Aliases must be unique non-empty strings that do not collide with reserved output column names (such as `ds`, `y`, `model`, or `selected`).
 
-### 每天排班，还是整窗订货？
+### Daily staffing or window-total replenishment?
 
-同一组预测，逐点最接近实况的方法不一定把总数报得最准。只改 score_unit 就能按合计选，**不必先跑逐点评分**。
+For the exact same forecasts, the method closest at each individual period is not necessarily the most accurate on the horizon total. Changing `score_unit` selects by total accuracy directly—**no need to run per-point scoring first**.
 
 ```python
 x = pd.DataFrame(dict(unique_id="A", ds=[1,2,3,4,5], y=[0,6,4,3,3]))
@@ -72,16 +72,16 @@ assert order.scores.mae.tolist() == [2., 0.] and order.scores.n.tolist() == [1, 
 assert daily.summary.model.item() == "last" and daily.summary.total.item() == 6.
 assert order.summary.model.item() == "cycle" and order.summary.total.item() == 7.
 assert order.points.y_hat.tolist() == [4., 3.]
-print(order.summary)  # 每店一行：unique_id、model、total
+print(order.summary)  # One row per store: unique_id, model, total
 ```
 
-第 3 期末，实况还不可见，last 报 [4,4]，cycle 报 [0,6]。事后对 [3,3] 算逐点 MAE 是 1 对 3；对总数 6 算绝对误差却是 2 对 0，cycle 少报和多报的部分抵消了。**summary.total 是用完整历史预测的未来 h 点之和**，不是回测合计或得分。两种口径都保留获选路径 points 和按需的逐点界 intervals；没有总量界，不能把上下界各自相加。
+At the end of period 3, actuals are not yet visible: `last` predicts `[4, 4]` and `cycle` predicts `[0, 6]`. Against actuals `[3, 3]`, per-point MAE is `1` vs. `3`; against the total `6`, absolute total error is `2` vs. `0` because `cycle`'s under- and over-predictions cancel out. **`summary.total` is the sum of the future `h` points forecast from the full history**, not a backtest sum or score. Both scoring rules retain the winning path `points` and optional per-point `intervals`; there are no total intervals, and lower/upper bounds must not be summed separately.
 
-- backtest、select_forecast 和 session 都可给 score_unit。每店每法，"point" 默认每个起报的每个目标算一次（n=窗数 × 窗长）；"window_total" 每窗分别合计预测和实况，再对各对合计算 MAE 或 MSE（n=窗数）。看 scores.n、score_unit、backtest_h、n_windows、step_size、overlap；history 仍逐点。总量择优要求 backtest_h=h，省略即可。
-- 日频、h=7、n_windows=4、step_size=7 表示末尾连续 28 天拆 4 窗，不自动对齐日历周。若步长为 1，四窗重叠，同一天可参与不同起报的合计。换口径须新建会话。
-- 合计按时间顺序用 math.fsum 汇总 float64 值，不先四舍五入；仍有浮点舍入。即使最终数学值有限，中间溢出也可能使该店失败。两种择优都检查胜者未来合计；失败时查 computation_failed 的 stage（actual_total 实况、prediction_total 回测预测、future_total 采用路径）、店、起报和适用的模型，核实原数据与计量单位后重交。旧函数无此选项或合计检查。
+- `backtest`, `select_forecast`, and `session` all accept `score_unit`. For each store and model, `"point"` (default) scores every target at every origin (`n = n_windows * backtest_h`); `"window_total"` sums forecasts and actuals separately per window and scores the paired totals with MAE or MSE (`n = n_windows`). Inspect `scores.n`, `score_unit`, `backtest_h`, `n_windows`, `step_size`, and `overlap`; `history` stays per-point. Selection by total requires `backtest_h == h` (simply omit `backtest_h`).
+- With daily data, `h=7, n_windows=4, step_size=7` partitions the last 28 consecutive days into 4 windows without auto-aligning to calendar weeks. If `step_size=1`, the four windows overlap and the same day participates in multiple origin totals. Create a new session to change `score_unit`.
+- Totals sum `float64` values chronologically with `math.fsum` without pre-rounding (floating-point rounding still applies). Even when the exact mathematical sum is finite, intermediate overflow can fail that entity. Both selection modes check the winner's future total; on failure inspect `computation_failed` (`stage` is `actual_total`, `prediction_total`, or `future_total`), entity, origin, and applicable model, verify source data and units, and resubmit. Legacy functions do not support `score_unit` or total checks.
 
-### 缺一行，先阻断，再修复
+### Block a missing row first, then fix and resubmit
 
 ```python
 bad = two.drop(index=3)
@@ -91,22 +91,22 @@ except ForecastError as e:
     assert (e.code, e.context["entity_id"], e.context["time"]) == ("missing_time", "A", 4)
     print(e.stage, e.code, e.context)
 else:
-    raise AssertionError("漏报未阻断")
+    raise AssertionError("Missing report was not blocked")
 
 part = fc.select_forecast(bad, **plan, expected_cutoff=6, errors="isolate")
 print(part)
 assert part.status == "partial" and part.points.unique_id.tolist() == ["B", "B"]
 print(part.failures[0].code, part.failures[0].context)
-# 从原始台账核实 A 第 4 期为 8，重交完整表，不擅自插补
+# Verify store A period 4 equals 8 in source records and resubmit the full table; do not impute silently
 fixed = fc.select_forecast(two, **plan, expected_cutoff=6)
 assert fixed.status == "ok" and fixed.points.equals(r.points)
 ```
 
-默认 errors="raise" 严格拒绝。普通调用中仅择优可显式隔离，逐项看 failures 的 entity_id、stage、code、context。partial 只含成功店；failed 表示全部失败，成功表为空；全局配置、结构或 ID 错误仍抛 ForecastError，未知程序错误不要当作正常缺报。缺末期看 cutoff_mismatch 的 actual_cutoff、expected_cutoff；日期截止传无时区 pd.Timestamp。推进时传新截止和完整新表即可。
+The default `errors="raise"` rejects strictly. Among stateless calls, only `select_forecast` supports explicit isolation; inspect each item in `failures` (`entity_id`, `stage`, `code`, `context`). `partial` contains only succeeded entities; `failed` means every entity failed and result tables are empty. Global option, schema, or ID errors still raise `ForecastError`, and unexpected program errors should never be treated as normal missing reports. For lagging end periods, inspect `cutoff_mismatch` (`actual_cutoff`, `expected_cutoff`). Pass a timezone-naive `pd.Timestamp` for calendar cutoffs, and advance by passing the new cutoff with the new full table.
 
-### 用排期名单防整店漏报
+### Guard against missing stores with a roster
 
-**截止只查收到的店，不查漏店。** 请从排期系统取完整名单，不能从本批反推。择优时独立给 expected_ids，即使不指定截止也会核对。下例沿用前面的 two、one 和 plan；预期两店为 A、B，one 漏了 B。
+**Cutoff checks inspect only received stores—never omitted ones.** Always pull the authoritative roster from your scheduling system rather than deriving it from the incoming batch. Pass `expected_ids` during selection; it is verified even when `expected_cutoff` is omitted. The snippet below reuses `two`, `one`, and `plan`: expected stores are `A` and `B`, while `one` omits `B`.
 
 ```python
 roster = ["A", "B"]
@@ -119,14 +119,14 @@ except ForecastError as e:
     assert e.context == {"missing": ["B"], "extra": []}
     print(e.code, e.context)
 else:
-    raise AssertionError("不能发布缺店批次")
+    raise AssertionError("Must not publish a batch with missing stores")
 ```
 
-名单是非空有序序列（如列表），全为非空字符串或全为 int64 范围整数，不能重复、混型或用布尔值冒充整数。不要预先强转，编号 "01" 不等于 1。名单参数错误是 invalid_option；错单是全局 roster_mismatch，missing 和 extra 分别按升序列出。结构正确的空表会报告全部缺失。无论何种交付模式都不能忽略错单。
+The roster must be a non-empty ordered sequence (such as a list) of all non-empty strings or all `int64`-range integers, with no duplicates, mixed types, or booleans masquerading as integers. Do not coerce types ahead of time: `"01"` is not equal to `1`. Invalid roster arguments raise `invalid_option`; mismatches raise global `roster_mismatch` with sorted `missing` and `extra` lists. A well-formed empty table reports all expected IDs as missing. Roster mismatches must never be ignored under any delivery mode.
 
-### 反复修订时才用会话
+### Use a session only for repeated revisions
 
-每次提交**完整快照**。会话固定逐店隔离，返回与普通择优 errors="isolate" 相同的 Selection。会话只复用上一批未变的成功店。下面的看板每次尝试先撤下旧结果；实际要由应用处理事务、批号和并发，不能从缓存恢复发布。若只接受全店成功，将下方发布条件改为 result.status == "ok"。
+Submit a **full snapshot** every time. A session always uses per-entity isolation and returns the same `Selection` type as `select_forecast(..., errors="isolate")`. It reuses only unchanged entities that succeeded in the previous batch. The example dashboard below clears stale output before each attempt; in production, your application must manage transactions, batch IDs, and concurrency instead of publishing from cache. If you require every store to succeed, change the publish condition below to `result.status == "ok"`.
 
 ```python
 s = fc.session(**plan, expected_ids=roster, expected_cutoff=6)
@@ -142,18 +142,18 @@ def submit(session, frame):
 published = submit(s, two)
 assert published.status == "ok"
 try:
-    submit(s, one)                     # 全局拒绝，不提交缓存
+    submit(s, one)                     # Global rejection; cache is not updated
 except ForecastError as e:
     assert e.code == "roster_mismatch" and not board
 else:
-    raise AssertionError("漏店")
-part = submit(s, bad)                  # A 缺第 4 期，B 正常
+    raise AssertionError("Missing store")
+part = submit(s, bad)                  # A misses period 4; B succeeds
 assert part.status == "partial" and set(board) == {"B"}
 print(part.failures[0].entity_id, part.failures[0].code, part.failures[0].context)
-published = submit(s, two)    # 修复后重交
+published = submit(s, two)             # Resubmit after fixing
 assert published.status == "ok"
 revised = two.copy()
-revised.loc[11, "y"] = 10              # 修订 B 第 6 期
+revised.loc[11, "y"] = 10              # Revise store B period 6
 published = submit(s, revised)
 assert published.status == "ok"
 later = pd.concat([revised, revised.loc[[5, 11]].assign(ds=7, y=1)])
@@ -162,9 +162,9 @@ published = submit(next_session, later)
 assert published.points.ds.min() == 8
 ```
 
-失败店从本次成功表与缓存移除，全坏也算提交；查看 failures 后核实修复。发生全局拒绝时会话保留上一次缓存，但**本批没有交付结果**。未声明名单（expected_ids=None）时，非空完整快照中消失的店视作删除，不会报缺店。模型、频率、名单、截止、窗口、评分和区间配置固定，改变任一项须新建会话。单进程串行使用，不复制、持久化或跨进程传递；改实现或依赖须重启进程。
+Failed entities are removed from both the returned success tables and the session cache; an all-failed update still commits. Inspect `failures` and fix source data. On global rejection, the session keeps its previous cache, **but nothing is delivered for that batch**. When `expected_ids=None`, an entity omitted from a non-empty full snapshot is treated as removed and does not trigger a missing-store error. Models, frequency, roster, cutoff, windows, metric, and interval settings are fixed; create a new session to change any of them. Sessions are single-process and sequential only—never copy, persist, or share across processes, and restart the process after upgrading implementations or dependencies.
 
-### 从旧代码迁移（旧函数仍可原样调用）
+### Migrating from legacy code (legacy functions still work as-is)
 
 ```python
 from batchforecast import forecast, select_forecast
@@ -178,74 +178,73 @@ assert legacy.selected.equals(r.points)
 assert legacy.selected_intervals.equals(r.intervals)
 ```
 
-新入口显式导入，不改变旧通配导入。旧隔离调用要判断 success 是否为 None，新调用直接检查 status 与 failures。新入口用 ForecastError 而非依赖旧异常类型；单独构造模型规格时仍按原规则检查参数。旧函数和旧会话不接收 expected_ids 或 score_unit。新入口单独回测返回 Evaluation，只看 history、history_intervals、scores 与评价信息，没有未来路径。新择优的 Selection 同时保留这些字段、全部候选未来值和采用结果。界未请求时为 None，全坏时所请求各表（含 summary）保留列但没有行。表按只读使用，下一次调用重取。
+Import the new entry points explicitly; legacy star imports are unchanged. Where legacy isolated calls check whether `success is None`, the new API checks `status` and `failures` directly. Catch `ForecastError` instead of depending on legacy exception subclasses; standalone model constructors still validate parameters with their original rules. Legacy functions and sessions do not accept `expected_ids` or `score_unit`. `Forecaster.backtest` returns `Evaluation` with `history`, `history_intervals`, `scores`, and evaluation metadata (no future paths). `Selection` carries those fields plus all candidate futures and the selected output. Unrequested interval tables are `None`; on total failure, every requested table (including `summary`) keeps its columns with zero rows. Treat returned tables as read-only and fetch fresh outputs on subsequent calls.
 
-新入口遇到预期拒绝时看 ForecastError 的 code、stage、context 和异常链；invalid_option 先看 parameter。隔离时每店只列首错，按 entity_id 升序；全局错误仍拒绝整批。第 5 节表格中的错误线索也适用于新入口。计算失败不一定是坏数据：记录原因和版本，必要时排查模型与运行环境。不要捕获所有异常后发布旧结果。
+On expected rejections, inspect `ForecastError.code`, `stage`, `context`, and `__cause__`; check `parameter` first for `invalid_option`. Isolated failures report only the first error per entity, sorted by `entity_id` ascending; global errors still reject the whole batch. The error clues in Section 5 apply equally to the new API. Computation failures are not always bad input data: record the reason and versions, and inspect model suitability and the runtime environment. Never catch all exceptions just to republish stale results.
 
-## 兼容接口练习
+## Legacy API Walkthrough
 
-以下第 2–5 节使用旧函数和旧会话，示例中的 submit 是另一个脚本的局部函数。不要把旧版的 success / selected 读取方式套在新结果上。
+Sections 2–5 below use the legacy functions and `SelectForecastSession`. The `submit` helper in `examples/updates.py` belongs to that script alone; do not apply legacy `success` / `selected` access patterns to `Forecaster` results.
 
-## 2　首批：为什么两店选得不一样？
+## 2. First Batch: Why Do Two Stores Pick Different Models?
 
 ```bash
 python -I examples/first.py
 ```
 
-[首批脚本](examples/first.py)自带两店各八期，调用严格入口 `select_forecast`。只打印，不读写业务文件。逐表核对：
+The [first-batch script](examples/first.py) creates synthetic data for two stores over eight periods and calls the strict `select_forecast` entry point. It prints only and reads or writes no business files. Inspect each table:
 
-1. **history**：在第 4、6 期末（cutoff）各做一次两步预测，只看当时已有的历史。ds 是目标期，step 是离起点的步数，y 是实况。last 重复最近值，cycle 重复最后两期。history_intervals 用同一店、起点、目标、步数再按 model 和 level 分行给界。
-2. **scores**：每店每方法四次预测（n=4）。A 的实况 2、8 交替，last 的绝对误差 6、0、6、0，平均 3，cycle 全对。B 从 1 增至 8，last 每窗错 1、2，平均 1.5，cycle 每次错 2。每店最低分标记 selected=True；按未舍入值比较，完全同分取候选字典中在前者。
-3. **future / future_intervals**：每种方法再用截至第 8 期的完整历史预测第 9–11 期。**实际采用 selected（点表）和 selected_intervals（界表）**，不是把 scores 的布尔列当销量。两表按 unique_id、ds、model 对齐，多个 level 分别读。每店整条路径和上下界都取同一胜者，不逐步拼最优值。
+1. **`history`**: Makes two-step forecasts from cutoffs 4 and 6 using only history visible then. `ds` is the target period, `step` is the lead time from origin, and `y` is the actual value. `last` repeats the latest value; `cycle` repeats the last two periods. `history_intervals` adds bounds aligned by entity, cutoff, target, step, model, and level.
+2. **`scores`**: Four predictions per store per model (`n=4`). Store A alternates `2, 8`: `last` has absolute errors `6, 0, 6, 0` (mean `3`), while `cycle` is exact (`0`). Store B increases from `1` to `8`: `last` errs by `1, 2` each window (mean `1.5`), while `cycle` errs by `2` every time. The lowest score per store gets `selected=True`; comparison is unrounded, with exact ties going to the earlier key in the dict.
+3. **`future` / `future_intervals`**: Refits each model on all eight periods to forecast periods 9–11. **Adopt `selected` (points) and `selected_intervals` (bounds)** rather than treating the boolean `selected` column in `scores` as forecasts. Both tables align by `unique_id`, `ds`, and `model` across each `level`. Each store takes its entire path and bounds from a single winner—never cherry-picked step by step.
 
-| 店 | 胜者 | 三期 y_hat | 第 9 期名义 90% 的 lower 至 upper |
+| Store | Winner | Three-period `y_hat` | Nominal 90% `lower` to `upper` at period 9 |
 |---|---|---|---|
-| A | cycle | 2、8、2 | 2 至 2 |
-| B | last | 8、8、8 | 约 6.355 至 9.645 |
+| A | `cycle` | `2, 8, 2` | `2` to `2` |
+| B | `last` | `8, 8, 8` | approx. `6.355` to `9.645` |
 
-这里用基准法原生双侧正态预测区间。B 最近值法的一期差分均为 1，第一步为 8 ± 约 1.645；A 周期差分为零，零宽**不代表没有风险**。界可能为负，不自动裁零。名义水平不是实际覆盖承诺，历史最低分也不保证未来最好。只有四个误差且未回测第三步，不宜直接据此承诺库存。
+These are native two-sided normal baseline intervals. For `last` on store B, every lag-1 difference is `1`, so step 1 is `8 ± ~1.645`. For `cycle` on store A, lag-2 differences are zero; zero width **does not mean zero risk**. Bounds can be negative and are not clipped to zero. Nominal levels are not empirical coverage guarantees, and the lowest historical error does not guarantee future superiority. With only four error points and no backtest at step 3, do not commit inventory directly from this toy run.
 
-## 3　次批：一店漏报，怎么办？
+## 3. Next Batch: What If One Store Misses a Report?
 
 ```bash
 python -I examples/updates.py
 ```
 
-[更新脚本](examples/updates.py)在同一进程内，前四次复用同一 `SelectForecastSession`（`expected_cutoff=8`）串行调用 `update`，第五次推进共同截止时新建会话（`expected_cutoff=9`）。检查五次输出：
+The [updates script](examples/updates.py) reuses a single `SelectForecastSession` (`expected_cutoff=8`) sequentially for the first four calls, then creates a new session (`expected_cutoff=9`) for the fifth call when advancing the shared cutoff. Inspect the five outputs:
 
-- 首批同上。第二次故意移除 B 第 3 期，出现 `B timeline missing_time`、`time: 3`。本次只剩 A；**B 暂停交付，不能把旧 B 补回**。脚本这里用 `check_and_update`（调用 `session.update`）直接检查 `partial.failures` 与 `partial.success`，仅作故障核实，并非全店成功。
-- 第三次从已核实原表恢复该行，用 `submit` 恢复两店整批交付。第四次只改 B 第 8 期为 9，仍提交两店全部历史；A 未变可复用，B 未来三点变成 9、9、9。
-- 第五次展示**推进共同截止到第 9 期**：追加两店第 9 期实况后，新建 `expected_cutoff=9` 的会话再 `submit` 完整表。旧会话固定为 8，不能继续收 9。
-- 每次提交前都用独立排期名单核对门店集合。缺一整店不会触发店内缺期检查，程序本身也不知道你的名单。不要从本批数据反推名单；缺店或多店先停下查源表。
+- Step 1 matches Section 2. Step 2 intentionally removes period 3 from store B, reporting `B timeline missing_time` with `time: 3`. Only store A remains; **store B is paused and stale B values must never be reused**. Here the script calls `check_and_update` (wrapping `session.update`) to inspect `partial.failures` and `partial.success` for fault verification only—not as a complete batch.
+- Step 3 restores that row from verified source records and uses `submit` to resume whole-batch delivery for both stores. Step 4 changes only store B period 8 to `9` while still submitting both full histories: A is unchanged and reused, while B's three future values become `9, 9, 9`.
+- Step 5 shows how to **advance the shared cutoff to period 9**: append period 9 actuals for both stores, create a new session with `expected_cutoff=9`, and call `submit` with the full table. The old session is fixed at `8` and cannot accept `9`.
+- Check the store set against an independent scheduling roster before every submission. Dropping an entire store will not trigger an in-series `missing_time` error, and the library does not know your roster. Never infer the roster from the incoming batch; pause and investigate missing or unexpected stores first.
 
-**两种交付方式**：`session.update(snapshot)` 在无全局错误或意外异常时返回 `batch`（含 `batch.success` 与 `batch.failures`；全局错误或意外异常仍直接抛出且不提交本批）。本例的 `submit` 在 `batch.failures` 非空时会抛 `RuntimeError`，**只用于整批全成功才交付**（不撤销已更新的会话）；要按店交付可用店，请调用 `check_and_update`（或先核名单再 `session.update`），分别处理 `batch.failures` 与非空的 `batch.success`。
+**Two delivery modes**: Without global errors or unexpected exceptions, `session.update(snapshot)` returns `batch` (with `batch.success` and `batch.failures`; global errors and unexpected exceptions still raise directly without updating session state). The script's `submit` helper raises `RuntimeError` whenever `batch.failures` is non-empty, **for all-or-nothing delivery only** (it does not roll back the session update). To deliver valid stores individually, call `check_and_update` (or check the roster before `session.update`) and handle `batch.failures` separately from non-`None` `batch.success`.
 
-**状态边界**：传非空完整快照，不传差量。只可能复用上一批成功且整理后历史未变的店；增改重算，失败或未提交的店清除，全失败也算一次提交（`batch.success` 为 `None`）。全局异常不提交，不可拿上批顶替。会话不持久化、不可并发或跨进程续用。选项固定，包括候选顺序、窗、水平和共同截止；推进截止要新建会话并提交新完整表。升级、换代码或依赖要重启进程再建会话。
+**State boundaries**: Always pass a non-empty full snapshot, never deltas. Only entities that succeeded in the previous batch and have identical normalized history can be reused. Added or modified entities are recomputed; failed or omitted entities are evicted immediately (all-failed updates still commit with `batch.success=None`). Global exceptions do not commit and must never be replaced by the prior batch. Sessions are non-persistent and cannot be used concurrently or across processes. Options are frozen, including candidate order, windows, levels, and shared cutoff; advancing the cutoff requires a new session and a new full table. Restart the process and open a new session after upgrading code or dependencies.
 
-## 4　换自己的历史
+## 4. Using Your Own History
 
-在工作目录新建自己的脚本（例如复制 `examples/first.py` 为 `my_first.py`，已有同名文件请换名）。保留导入、择优和打印，把构造 history 的代码替换为例如：
+Create your own script in your working directory (for example, copy `examples/first.py` to `my_first.py`, choosing another name if it already exists). Keep the imports, selection call, and printing, and replace the synthetic `history` construction with something like:
 
 ```python
-history = pd.read_csv("/绝对路径/history.csv", dtype={"unique_id": "str"},
+history = pd.read_csv("/absolute/path/to/history.csv", dtype={"unique_id": "str"},
                       keep_default_na=False)
 ```
 
-CSV 首行为 `unique_id,ds,y`，例如数据行 `A,1,2`；只读文件。按下列规则核对，改名单、截止、周期及窗口后运行 `python -I my_first.py`。更新时另复制 updates.py，修改 ROSTER 和会话配置；把 main 中从构造 complete 起的整段演示（**包括造错、改值与推进截止**）换成逐批读取完整表、先核名单再提交：
+The CSV header is `unique_id,ds,y` (for example, data row `A,1,2`), opened read-only. Verify against the checklist below, update roster, cutoff, cycles, and windows, and run `python -I my_first.py`. For ongoing updates, copy `examples/updates.py`, adjust `ROSTER` and session options, and replace the demo block in `main` (from constructing `complete` onward, **including fault injection, edits, and cutoff advancement**) with loading full snapshots, checking the roster, and submitting:
 
-- **整批全成功才交付**：调用 `result = submit(session, snapshot)`，读取 `result.selected` 和 `result.selected_intervals`。任一店失败都会抛 `RuntimeError`，不会返回部分成功店。
-- **逐店交付（允许部分成功）**：不要用 `submit`，改用 `batch = check_and_update(session, snapshot)`（先核名单，再调 `session.update`）：逐条记录 `batch.failures` 并暂停对应店；仅当 `batch.success is not None` 时读取 `batch.success.selected` 和 `batch.success.selected_intervals`（无 `levels` 时为 `None`）。修复失败店后重交完整快照；全店推进共同截止时新建带新 `expected_cutoff` 的会话。
+- **All-or-nothing delivery**: Call `result = submit(session, snapshot)` and read `result.selected` and `result.selected_intervals`. Any entity failure raises `RuntimeError` instead of returning partial results.
+- **Per-store delivery (allow partial success)**: Use `batch = check_and_update(session, snapshot)` instead of `submit` (checks roster, then calls `session.update`). Log every item in `batch.failures` and pause those stores; read `batch.success.selected` and `batch.success.selected_intervals` (`None` if no `levels`) only when `batch.success is not None`. Resubmit a full snapshot after fixing failures, and open a new session with the new `expected_cutoff` when advancing all stores.
 
-不要用合成示例的值填真表。
+Never fill real tables with synthetic example values.
 
-- 非空 pandas DataFrame，列恰好上述三列且不重名，行可交错。ID 全为非空字符串或全为有符号 64 位范围整数，不混用；名单类型须一致，注意前导零。y 为有限数值，整数绝对值不超过 2⁵³；不要空值、布尔或数字字符串。确认同一计量单位，缺报不等于销量零。
-- 每店每期恰一行、连续。freq=1 表示 ds 为 int64 范围整数期号，不是浮点。日期先用如 `history["ds"] = pd.to_datetime(history["ds"], format="%Y-%m-%d", errors="raise")`，使用无时区 datetime64[ns] 等受支持单位。日频 "D" 在午夜，"ME" 为公历月末午夜，"h" 为整点，大写 "W-MON".."W-SUN" 为对应星期锚日午夜、每 7 日（相应修改解析格式）。输入和未来都要可表示。日期截止传如 `pd.Timestamp("2026-01-31")`，整数期传整数。expected_cutoff 要求各店末期正好相等，不补齐、不截断；省略则各自从自己的末期起报。
-- h 是未来长度，backtest_h 是每窗验证长度 B（默认同 h），n_windows 是窗数 W，step_size 是起点间隔 S，都取正整数。例中不校准，至少需最长候选最低训练量加 B+(W−1)×S，即 2+2+2=6 期。窗口重叠时同一目标的不同起报分别计分。metric="mae" 等权平均绝对误差，与销量同单位；"mse" 平均误差平方，更重罚大错。levels 如 [80,90]，取不重复的 1–99 整数；省略则区间表为 None。
+- Non-empty pandas DataFrame with exactly those three unique column names (rows may be interleaved). IDs must be all non-empty strings or all signed 64-bit integers with no mixing; roster types must match (watch leading zeros). `y` values must be finite numbers with integer magnitude at most `2^53`; reject nulls, booleans, and numeric strings. Confirm consistent units—missing reports are not zero sales.
+- Exactly one consecutive row per entity per period. `freq=1` expects `int64`-range integer periods (not floats). For dates, parse first, e.g. `history["ds"] = pd.to_datetime(history["ds"], format="%Y-%m-%d", errors="raise")`, using timezone-naive supported units such as `datetime64[ns]`. Use `"D"` for midnight daily, `"ME"` for Gregorian month-end midnight, `"h"` for whole hours, and uppercase `"W-MON"`..`"W-SUN"` for anchor-weekday midnight every 7 days (adjust the parse format accordingly). Both input and future horizons must be representable. Pass a `pd.Timestamp` (e.g. `pd.Timestamp("2026-01-31")`) for calendar cutoffs, or an integer for integer periods. `expected_cutoff` requires every entity's final timestamp to match exactly (never padded or truncated); omitting it lets each entity end at its own last timestamp.
+- `h` is the future horizon, `backtest_h` is the backtest window length `B` (defaults to `h`), `n_windows` is the window count `W`, and `step_size` is the stride `S`—all positive integers. Without calibration, the example needs at least the longest candidate's minimum history plus `B + (W - 1) * S`, i.e. `2 + 2 + 2 = 6` periods. With overlapping windows, different origins predicting the same target are scored separately. `metric="mae"` is equal-weighted mean absolute error (same units as sales); `"mse"` is mean squared error (penalizes large errors more heavily). `levels` takes unique integers in `1–99` (e.g. `[80, 90]`); omitting it sets interval tables to `None`.
 
+### Intermittent demand: `CrostonClassic` (included in base)
 
-### 间歇销量：`CrostonClassic`（基础包自带）
-
-适合零值较多、偶尔出现正销量的非负历史（无参、固定平滑系数 `0.1`，输出常值点预测；全零预测 `0.0`，尾零不更新状态，最短历史 `1`）。不需编译器，**base** 配置即可直接导入：
+Designed for nonnegative histories with many zeros and occasional positive sales (parameterless, fixed smoothing coefficient `0.1`, constant point forecast, `+0.0` on all-zero series, trailing zeros do not update state, minimum history `1`). Requires no compiler and is exported directly in **`base`**:
 
 ```python
 import pandas as pd
@@ -264,37 +263,37 @@ print(res.scores.to_string(index=False))
 print(res.selected.to_string(index=False))
 ```
 
-上例在起报第 6 期末选出 `croston`（MAE `1.6667` 优于 `last` 的 `5.0`），未来两期 `y_hat` 均为约 `1.6667`。
+In this example, `croston` wins at origin 6 (MAE `1.6667` vs. `last` at `5.0`), forecasting approximately `1.6667` for both future periods.
 
-**限制与拒绝提示**：
-- **无原生区间**：只要候选含 `CrostonClassic`，传 `levels` 且不传 `calibration_windows` 会在旧函数、旧会话构造及新入口先于输入校验和拟合直接抛 `invalid_option`（`context={"parameter": "levels", "model": "<候选键>"}`）。要区间须显式加 `calibration_windows>=2`（用历史误差校准，需要更长历史；例如本例 8 期加 `levels=[80], calibration_windows=2` 可跑）。
-- **仅接受非负历史**：整店任一期为负（含回测末期实况与校准内窗）都在调用模型前拒绝，报 `negative_observation`（`entity_id`、`model`、`time`）。严格入口抛错；逐店入口 `select_forecast_batch` / `session.update` 仅隔离该店。旧模型接受负值不变。
-- **固定参数且不保证胜出**：不支持调参，也不保证优于 `Naive` / `SeasonalNaive`；实际使用仍按回测选择并核对业务合理性。
+**Limitations and rejections**:
+- **No native intervals**: Whenever `CrostonClassic` is among candidates, passing `levels` without `calibration_windows` raises `invalid_option` (`context={"parameter": "levels", "model": "<candidate_key>"}`) before input validation and fitting across legacy functions, legacy sessions, and `Forecaster`. For intervals, pass `calibration_windows>=2` explicitly (historical-error calibration requires more history; for example, this 8-period example runs with `levels=[80], calibration_windows=2`).
+- **Nonnegative history only**: Any negative value in an entity's history (including final backtest actuals and inner calibration windows) is rejected before model calls with `negative_observation` (`entity_id`, `model`, `time`). Strict entry points raise; `select_forecast_batch` / `session.update` isolate only that entity. Older models keep accepting negative values.
+- **Fixed parameter, no win guarantee**: Tuning is not supported, and `CrostonClassic` is not guaranteed to beat `Naive` or `SeasonalNaive`; rely on backtesting and domain checks.
 
-### 更多内置基础法：`WindowAverage`、`CrostonSBA`、`TSB`
+### Additional built-in baselines: `WindowAverage`, `CrostonSBA`, `TSB`
 
-四种配置均在 `batchforecast_baselines` 与 `batchforecast` 顶层导出以下三种方法（仅点预测或显式 `calibration_windows>=2`，不支持原生区间）：
+All three are exported from both `batchforecast_baselines` and top-level `batchforecast` (point forecasts or explicit `calibration_windows>=2` only; no native intervals):
 
-| 模型 | 规则 | 观测与最短历史 |
+| Model | Rule | Observations and min history |
 |---|---|---|
-| `WindowAverage(window_size)` | 重复最后 `window_size` 期算术平均 | 有限实数（允许负值）；最短 `window_size`（不足报 `insufficient_history`，不返回 `NaN`） |
-| `CrostonSBA()` | `0.95 * CrostonClassic()`，尾零不更新状态，全零预测 `+0.0` | 非负有限；最短 `1` |
-| `TSB(alpha_d, alpha_p)` | `alpha_d` 平滑正需求量、`alpha_p` 平滑出现指示 `1[y > 0]`（尾零衰减概率），两参数均须为 `[0, 1]` 有限实数，全零预测 `+0.0` | 非负有限；最短 `1` |
+| `WindowAverage(window_size)` | Repeats the arithmetic mean of the last `window_size` periods | Finite real numbers (negatives allowed); min `window_size` (raises `insufficient_history`, never `NaN`) |
+| `CrostonSBA()` | `0.95 * CrostonClassic()`; trailing zeros do not update state; all-zero forecasts `+0.0` | Nonnegative finite; min `1` |
+| `TSB(alpha_d, alpha_p)` | `alpha_d` smooths positive demand size; `alpha_p` smooths occurrence `1[y > 0]` (trailing zeros decay probability); both in `[0, 1]`; all-zero forecasts `+0.0` | Nonnegative finite; min `1` |
 
-三者在 `forecast`、`backtest`、`select_forecast`、`select_forecast_batch`、`SelectForecastSession` 与 `Forecaster` 中均遵循相同的原生区间拒绝规则（传 `levels` 无 `calibration_windows` 报 `invalid_option`）；含 `CrostonSBA` / `TSB` 时整店负销量按 `negative_observation` 拒绝或隔离。
+All three follow the same native-interval rejection rule across `forecast`, `backtest`, `select_forecast`, `select_forecast_batch`, `SelectForecastSession`, and `Forecaster` (`levels` without `calibration_windows` raises `invalid_option`); negative observations in histories using `CrostonSBA` or `TSB` trigger `negative_observation`.
 
-## 5　失败时先停止交付
+## 5. Stop Delivery First When Something Fails
 
-严格入口与上例 `submit` 只要有一店失败就不返回整批。要逐店交付可用同参数的 `select_forecast_batch` 或 `session.update`（先核名单）：先看 `failures`（每失败店只报首错）和 `success`（只有成功店，全失败为 `None`）。只有名单齐、无失败才当完整批。部分交付须明确排除失败店，保留失败清单。按 entity_id、stage、code、context 查：
+Strict entry points and the `submit` helper above withhold the entire batch if any single entity fails. For per-store delivery, use `select_forecast_batch` or `session.update` (after checking the roster): inspect `failures` (first error per failed entity) and `success` (succeeded entities only; `None` if all failed). Treat a batch as complete only when the roster matches and `failures` is empty. Partial delivery must explicitly exclude failed stores and preserve the failure list. Look up by `entity_id`, `stage`, `code`, and `context`:
 
-| 线索 | 处理 |
+| Clue | Action |
 |---|---|
-| file_not_found / permission_denied / invalid_path / io_error / encoding_error | `fc.read_csv` 读取失败：核对文件路径、权限、是否为普通 UTF-8（可含 BOM）CSV |
-| invalid_data | 查 field、position（从 0 起的原行位置，不是索引标签；`read_csv` 另给从 1 起的 `record`）；回源查类型、列数、频率与空值 |
-| negative_observation | 含 `CrostonClassic` 等非负候选时整店存在负销量（含回测末期与校准内窗）；按 entity_id、model、time 查源表，确认是否退货/错录，不擅自裁零 |
-| duplicate_time / missing_time | 查 time，重复查 positions；核对真实记录，不擅自求和或插补 |
-| cutoff_mismatch | 比较 actual_cutoff 与 expected_cutoff，查滞报或多传未来 |
-| insufficient_history / time_overflow | 查 actual、required 总期数，补足真实历史；检查日期范围和预测跨度 |
-| computation_failed | 记录原因及适用的模型和起点，查异常值及模型适用性；不偷偷删方法改选 |
+| `file_not_found` / `permission_denied` / `invalid_path` / `io_error` / `encoding_error` | `fc.read_csv` failure: check path, permissions, and confirm it is a regular UTF-8 (optional BOM) CSV file |
+| `invalid_data` | Check `field` and `position` (0-based row offset, not index label; `read_csv` also reports 1-based `record`); verify types, column counts, frequency, and nulls at the source |
+| `negative_observation` | An entity using `CrostonClassic` or another nonnegative model has negative values (including backtest tail or inner windows); inspect `entity_id`, `model`, and `time` at source (returns vs. data errors) without clipping to zero |
+| `duplicate_time` / `missing_time` | Check `time` (and `positions` for duplicates); verify true records without summing or imputing silently |
+| `cutoff_mismatch` | Compare `actual_cutoff` with `expected_cutoff`; check for lagging reports or unexpected future rows |
+| `insufficient_history` / `time_overflow` | Check `actual` vs. `required` total periods and add verified history; inspect date bounds and forecast horizon |
+| `computation_failed` | Record the reason, model, and origin; inspect outliers and model suitability without silently dropping candidates |
 
-修复后重新提交完整表（包含名单内全部门店完整历史）；推进共同截止需新建带新 `expected_cutoff` 的会话；若要改参数，全部按新配置重做比较。非法配置、表结构、ID、整列类型等全局问题或意外异常仍会直接抛出；保留报错和版本，不把异常当作无失败。安装问题请按[安装说明](zh.md#安装)核验环境。
+After fixing issues, resubmit the full table containing complete histories for every entity in the roster. Advancing the shared cutoff requires a new session with the new `expected_cutoff`. When changing parameters, re-run comparisons under the new configuration. Global errors (invalid options, schema, IDs, column dtypes) and unexpected exceptions still raise directly—preserve the error and versions and never treat an exception as zero failures. For setup issues, verify your environment using the [installation instructions](README.md#installation).

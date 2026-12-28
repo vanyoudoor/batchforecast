@@ -586,19 +586,20 @@ def test_valid_nullable_unicode_and_boundary_integers_preserved():
     assert int(fut_num["last"].iloc[1]) == 2**53
 
     # Distinct Unicode keys ordered by Unicode code point (shuffled + duplicate row index).
+    # "\u5e97" is a CJK character (U+5E97, "store") kept as an escape for ASCII-only source.
     df_unicode = pd.DataFrame(
         {
-            "unique_id": ["店", "α", "A", "店", "α", "A"],
+            "unique_id": ["\u5e97", "α", "A", "\u5e97", "α", "A"],
             "ds": [1, 1, 1, 2, 2, 2],
             "y": [1, 2, 3, 4, 5, 6],
         },
         index=[8, 8, 2, 2, 0, 0],
     )
     res_uni = select_forecast(df_unicode, models=models, freq=1, h=1, n_windows=1, step_size=1)
-    assert list(res_uni.future["unique_id"]) == ["A", "α", "店"]
+    assert list(res_uni.future["unique_id"]) == ["A", "α", "\u5e97"]
     assert list(res_uni.selected["y_hat"]) == [6.0, 5.0, 4.0]
-    assert list(res_uni.history["unique_id"]) == ["A", "α", "店"]
-    assert list(res_uni.scores["unique_id"]) == ["A", "α", "店"]
+    assert list(res_uni.history["unique_id"]) == ["A", "α", "\u5e97"]
+    assert list(res_uni.scores["unique_id"]) == ["A", "α", "\u5e97"]
 
 
 def _assert_coded_value_error(fn, *, code: str, expected_context: dict):

@@ -401,29 +401,31 @@ def test_read_csv_permission_error_probe_failure_does_not_mask_cause(
 
 
 def test_read_csv_chinese_path_crlf_bom_and_directory_error(tmp_path, monkeypatch):
-    cn_parent = tmp_path / "私密目录"
-    cn_dir = cn_parent / "导出文件夹"
+    # Use Unicode escapes so the test keeps CJK path/ID coverage while source stays ASCII-clean:
+    # parent="private dir", dir="export folder", file="sales data.csv", id="EastChina01".
+    cn_parent = tmp_path / "\u79c1\u5bc6\u76ee\u5f55"
+    cn_dir = cn_parent / "\u5bfc\u51fa\u6587\u4ef6\u5939"
     cn_dir.mkdir(parents=True)
-    cn_csv = cn_parent / "销售数据.csv"
+    cn_csv = cn_parent / "\u9500\u552e\u6570\u636e.csv"
     _write(
         cn_csv,
         "\ufeffunique_id,ds,y\r\n"
-        "华东01,2026-11-01,10\r\n"
-        "华东01,2026-11-02,12.5\r\n",
+        "\u534e\u4e1c01,2026-11-01,10\r\n"
+        "\u534e\u4e1c01,2026-11-02,12.5\r\n",
     )
     fc = Forecaster(models={"last": Naive()}, freq="D")
 
     df = fc.read_csv(cn_csv)
     assert list(df.columns) == ["unique_id", "ds", "y"]
-    assert df["unique_id"].tolist() == ["华东01", "华东01"]
+    assert df["unique_id"].tolist() == ["\u534e\u4e1c01", "\u534e\u4e1c01"]
     assert str(df["ds"].dtype) == "datetime64[us]"
     assert df["y"].tolist() == [10.0, 12.5]
 
     with pytest.raises(ForecastError) as exc:
         fc.read_csv(cn_dir)
     assert exc.value.code == "invalid_path"
-    assert exc.value.context == {"file": "导出文件夹"}
-    assert "私密目录" not in str(exc.value)
+    assert exc.value.context == {"file": "\u5bfc\u51fa\u6587\u4ef6\u5939"}
+    assert "\u79c1\u5bc6\u76ee\u5f55" not in str(exc.value)
     assert str(tmp_path) not in str(exc.value)
     expected_dir_cause = (IsADirectoryError, PermissionError) if os.name == "nt" else IsADirectoryError
     assert isinstance(exc.value.__cause__, expected_dir_cause)
@@ -437,8 +439,8 @@ def test_read_csv_chinese_path_crlf_bom_and_directory_error(tmp_path, monkeypatc
     with pytest.raises(ForecastError) as exc:
         fc.read_csv(cn_dir)
     assert exc.value.code == "invalid_path"
-    assert exc.value.context == {"file": "导出文件夹"}
-    assert "私密目录" not in str(exc.value)
+    assert exc.value.context == {"file": "\u5bfc\u51fa\u6587\u4ef6\u5939"}
+    assert "\u79c1\u5bc6\u76ee\u5f55" not in str(exc.value)
     assert str(tmp_path) not in str(exc.value)
     assert exc.value.__cause__ is dir_exc
 
@@ -451,8 +453,8 @@ def test_read_csv_chinese_path_crlf_bom_and_directory_error(tmp_path, monkeypatc
     with pytest.raises(ForecastError) as exc:
         fc.read_csv(cn_csv)
     assert exc.value.code == "permission_denied"
-    assert exc.value.context == {"file": "销售数据.csv"}
-    assert "私密目录" not in str(exc.value)
+    assert exc.value.context == {"file": "\u9500\u552e\u6570\u636e.csv"}
+    assert "\u79c1\u5bc6\u76ee\u5f55" not in str(exc.value)
     assert str(tmp_path) not in str(exc.value)
     assert exc.value.__cause__ is file_exc
 

@@ -1,34 +1,34 @@
-"""同一进程串行提交完整快照。只有第二次故意造错。"""
+"""Submit full snapshots sequentially in one process. Only step 2 injects an error."""
 import pandas as pd
 from batchforecast import Naive, SeasonalNaive, SelectForecastSession
 
-ROSTER = {"A", "B"}  # 来自排期名单，不能从待查表反推
+ROSTER = {"A", "B"}  # From the scheduling system; never infer from the incoming table
 
 
 def check_and_update(session, snapshot):
-    """核名单后执行 session.update，返回含 success 与 failures 的批次结果（可逐店交付）。"""
+    """Verify the roster, call session.update, and return the batch result (supports per-store delivery)."""
     actual = set(snapshot.unique_id)
     if actual != ROSTER:
-        raise ValueError(f"名单不符：缺 {ROSTER - actual}，多 {actual - ROSTER}")
+        raise ValueError(f"Roster mismatch: missing {ROSTER - actual}, extra {actual - ROSTER}")
     batch = session.update(snapshot)
     for error in batch.failures:
-        print("暂停该店", error.entity_id, error.stage, error.code, error.context)
+        print("Paused entity", error.entity_id, error.stage, error.code, error.context)
     if batch.success is None:
-        print("全部失败，本批无交付")
+        print("All entities failed; nothing delivered for this batch")
         return batch
-    print("本批可用店：")
+    print("Available entities for this batch:")
     print(batch.success.selected.to_string(index=False))
     if batch.success.selected_intervals is not None:
-        print("本批可用店区间（前 2 行示意）：")
+        print("Intervals for available entities (first 2 rows):")
         print(batch.success.selected_intervals.head(2).to_string(index=False))
     return batch
 
 
 def submit(session, snapshot):
-    """整批提交：仅当名单齐且零失败时返回 batch.success，否则报错阻止整批交付。"""
+    """Whole-batch delivery: return batch.success only when the roster matches and zero entities fail."""
     batch = check_and_update(session, snapshot)
     if batch.failures or batch.success is None:
-        raise RuntimeError("本批不完整，请修复后重新提交完整快照")
+        raise RuntimeError("Batch is incomplete; fix issues and resubmit the full snapshot")
     return batch.success
 
 
@@ -47,26 +47,26 @@ def main():
         "ds": list(range(1, 9)) * 2,
         "y": [2, 8] * 4 + list(range(1, 9)),
     })
-    print("1 首批（整批 submit）")
+    print("1 First batch (whole-batch submit)")
     submit(session, complete)
 
-    print("2 故意撤掉 B 第 3 期；逐店检查 success/failures，不沿用旧 B")
+    print("2 Remove period 3 from B; inspect success/failures per store without reusing stale B")
     broken = complete.loc[~((complete.unique_id == "B") & (complete.ds == 3))]
-    # 仅为演示已知故障，在这里直接检查部分结果，不把它当作完整交付。
+    # For demonstrating a known fault only: inspect the partial result directly rather than treating it as complete.
     partial = check_and_update(session, broken)
     if ([(e.entity_id, e.stage, e.code, e.context.get("time")) for e in partial.failures]
             != [("B", "timeline", "missing_time", 3)]
             or partial.success is None or set(partial.success.selected.unique_id) != {"A"}):
-        raise RuntimeError("不是预期的 B 店缺期，停止演示")
+        raise RuntimeError("Unexpected failure state for store B; stopping demo")
 
-    print("3 从原始记录核实并恢复 B 第 3 期（整批 submit）")
+    print("3 Restore period 3 for B from source records (whole-batch submit)")
     submit(session, complete)
-    print("4 B 第 8 期从 8 修订为 9，仍传两店全历史（A 未变复用，B 重算）")
+    print("4 Revise store B period 8 from 8 to 9, submitting full history (A reused, B recomputed)")
     revised = complete.copy()
     revised.loc[(revised.unique_id == "B") & (revised.ds == 8), "y"] = 9
     submit(session, revised)
 
-    print("5 全店推进共同截止到第 9 期：新建 expected_cutoff=9 的会话并 submit 完整表")
+    print("5 Advance shared cutoff to period 9: open a new expected_cutoff=9 session and submit the full table")
     advanced = pd.concat(
         [revised, pd.DataFrame({"unique_id": ["A", "B"], "ds": [9, 9], "y": [2, 10]})],
         ignore_index=True,

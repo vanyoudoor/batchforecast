@@ -1,4 +1,4 @@
-"""首批：自造两店八期；只打印，不写文件。"""
+"""First batch: synthetic data for two stores over eight periods; prints only, writes no files."""
 import pandas as pd
 from batchforecast import Naive, SeasonalNaive, select_forecast
 
@@ -8,7 +8,7 @@ history = pd.DataFrame({
     "y": [2, 8] * 4 + list(range(1, 9)),
 })
 if set(history.unique_id) != {"A", "B"}:
-    raise ValueError("请核对门店名单")
+    raise ValueError("Check the store roster")
 
 result = select_forecast(
     history, freq=1, expected_cutoff=8,

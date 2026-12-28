@@ -2,7 +2,7 @@
 
 **Batch time series forecasting and automatic model selection in Python.**
 
-Forecast many time series from a single table, or test candidate models on past data to automatically pick the best one for each series. [中文](zh.md)
+Forecast many time series from a single table, or test candidate models on past data to automatically pick the best one for each series. [Chinese](zh.md)
 
 ## Installation
 
@@ -298,7 +298,7 @@ Prediction intervals show a plausible range around each forecast. For models wit
 
 ### Examples and guides
 
-- [User Guide (`GUIDE.md`)](GUIDE.md) (Chinese): End-to-end walkthrough from installation and selection to roster checks and sessions
+- [User Guide (`GUIDE.md`)](GUIDE.md): End-to-end walkthrough from installation and selection to roster checks and sessions
 
 ### Technical reference
 
