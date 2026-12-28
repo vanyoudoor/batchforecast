@@ -8,7 +8,7 @@ raw binary as a release wheel.
    log, project URLs, licenses, modified-file notices and availability of
    the exact Eigen archive. Obtain distribution approval for both source
    and binaries. Do not expose the repository before reviewing its history.
-2. Run the full [platform matrix](compatibility.md) on that revision.
+2. Run the primary [platform matrix](compatibility.md) on that revision.
    Review all four profiles per job, including skips and numerical checks.
 3. From a clean export, build the seven sdists with isolated PEP 517 builds,
    then build wheels from those sdists. Use a Linux x86-64 toolchain
@@ -32,7 +32,7 @@ raw binary as a release wheel.
    and examples. Any changed file requires a new manifest and verification.
 5. **Separate approval required.** Confirm PyPI project ownership or set up
    [pending Trusted Publishers](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)
-   for all names. A missing project page is not a reservation. Bind the
+   for the selected batch. A missing project page is not a reservation. Bind the
    intended owner, repository, exact publishing workflow filename and
    protected environment. Only the reviewed publishing job should receive
    `id-token: write`; never use it for builds or pull requests. Use
@@ -45,3 +45,57 @@ raw binary as a release wheel.
    index-only installs, and link the exact revision and release notes.
    If reducing scope, prepare and review a separate candidate rather than
    dropping files from this one: update extras, documentation and checks.
+
+## Manual workflow for 0.5.0
+
+Use **Publish reviewed distributions** (`.github/workflows/publish.yml`)
+on `main`. Neither a push, a tag nor a GitHub Release triggers it. The
+default `dry-run` validates the existing Release and checks PyPI without
+an environment, OIDC permission or upload. It does not test authentication.
+
+The trusted input is the reviewed manifest `.github/releases/0.5.0.sha256`,
+not the checksum file downloaded with the assets. The workflow pins the
+tag commit, release ID, manifest digest and exact filenames. It does not
+build or install any packages. A new version needs a new review and pins.
+
+### First publication
+
+Create pending GitHub publishers on PyPI for each project in the next
+batch. Use owner `vanyoudoor`, repository `batchforecast`, filename
+`publish.yml`, and the exact environment in this table. Do not remove an
+existing pending entry for the main project between batches.
+
+| Batch | PyPI project | GitHub environment |
+|---|---|---|
+| foundations | batchforecast-series-plan | pypi-series-plan |
+| foundations | batchforecast-baselines | pypi-baselines |
+| metrics | batchforecast-calibration | pypi-calibration |
+| metrics | batchforecast-eval | pypi-eval |
+| native | batchforecast-ets | pypi-ets |
+| native | batchforecast-arima | pypi-arima |
+| main | batchforecast | pypi-main |
+
+Run the batches in order, verifying each before configuring the next.
+Use `all` for live publication only when every publisher is registered.
+The main package is staged only after PyPI reports the exact approved
+files and digests for all six standalone projects.
+
+### Live gates
+
+1. Obtain separate approval to make the repository public and to publish
+   to PyPI. Check that public visibility, protected `main`, and all
+   environment rules are in effect. Each environment must allow only the
+   `main` branch (not tags), require the repository owner as a reviewer,
+   and disallow administrator bypass. A sole owner approving their own
+   deployment is a manual checkpoint, not independent review.
+2. Review the workflow, pinned actions and release files. Set repository
+   variable `PYPI_APPROVED_SHA` to the exact full reviewed `main` SHA only
+   for the authorized release window. No PyPI token is needed.
+3. As the owner, dispatch `publish` on `main` with the intended batch and
+   the exact confirmation `PUBLISH 0.5.0`. Review each environment request.
+   The workflow checks the selected files again just before upload.
+4. Clear the variable immediately after the window, even on failure.
+   Verify the index-only installation separately. A matching complete
+   project is a no-op. If a run stops partway through a project, investigate
+   manually: an occupied name, missing files in an existing release, hash
+   conflicts and yanked files are not automatically skipped or replaced.

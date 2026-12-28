@@ -1,0 +1,160 @@
+name: Publish reviewed distributions
+run-name: BatchForecast 0.5.0 / ${{ inputs.batch }} / ${{ inputs.mode }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      batch:
+        description: Projects (use all only after all publishers exist)
+        type: choice
+        required: true
+        default: all
+        options: [all, foundations, metrics, native, main]
+      mode:
+        description: Validate only or request an approved PyPI deployment
+        type: choice
+        required: true
+        default: dry-run
+        options: [dry-run, publish]
+      confirmation:
+        description: For live uploads only, enter PUBLISH 0.5.0
+        type: string
+        required: false
+
+permissions: {}
+concurrency:
+  group: batchforecast-pypi
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      modules: ${{ steps.plan.outputs.modules }}
+      main: ${{ steps.plan.outputs.main }}
+      live: ${{ steps.plan.outputs.live }}
+    steps:
+      - name: Enforce dispatch and approval scope
+        env:
+          MODE: ${{ inputs.mode }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          APPROVED_SHA: ${{ vars.PYPI_APPROVED_SHA }}
+          PUBLIC_REPO: ${{ github.event.repository.visibility == 'public' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == vanyoudoor/batchforecast && "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+          if [[ "$MODE" != dry-run ]]; then
+            [[ "$MODE" == publish && "$CONFIRMATION" == 'PUBLISH 0.5.0' ]]
+            [[ "$GITHUB_ACTOR" == vanyoudoor && "$GITHUB_TRIGGERING_ACTOR" == vanyoudoor ]]
+            [[ "$PUBLIC_REPO" == true && "$GITHUB_REF_PROTECTED" == true ]]
+            [[ "$APPROVED_SHA" == "$GITHUB_SHA" ]]
+          fi
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Test release gates offline
+        run: python3 -IB -m unittest discover -s .github/scripts -p test_publish.py -b
+      - name: Verify tag, all 18 files, metadata and PyPI state
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BATCH: ${{ inputs.batch }}
+          MODE: ${{ inputs.mode }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$MODE" == publish ]]; then
+            python3 -I .github/scripts/publish.py plan "$BATCH" --live
+            echo "live=true" >> "$GITHUB_OUTPUT"
+          else
+            python3 -I .github/scripts/publish.py plan "$BATCH"
+            echo "live=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  modules:
+    needs: plan
+    if: >-
+      needs.plan.outputs.live == 'true' && needs.plan.outputs.modules != '[]' &&
+      github.ref_protected && github.sha == vars.PYPI_APPROVED_SHA &&
+      github.event.repository.visibility == 'public'
+    strategy:
+      max-parallel: 1
+      matrix:
+        package: ${{ fromJSON(needs.plan.outputs.modules) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: pypi-${{ matrix.package }}
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            .github/releases
+      - name: Recheck approval conditions and stage exactly one distribution
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE: ${{ matrix.package }}
+        run: python3 -I .github/scripts/publish.py stage "$PACKAGE"
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          skip-existing: false
+
+  main:
+    needs: [plan, modules]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.live == 'true' && needs.plan.outputs.main == 'true' &&
+      (needs.modules.result == 'success' ||
+       (needs.modules.result == 'skipped' && needs.plan.outputs.modules == '[]')) &&
+      github.ref_protected && github.sha == vars.PYPI_APPROVED_SHA &&
+      github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: pypi-main
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            .github/releases
+      - name: Verify all six published dependencies and stage the main package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/scripts/publish.py stage main
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          skip-existing: false
+
+  verify:
+    needs: [plan, modules, main]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.live == 'true' &&
+      needs.modules.result != 'failure' && needs.main.result != 'failure'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify PyPI file names, hashes and availability
+        env:
+          BATCH: ${{ inputs.batch }}
+        run: python3 -I .github/scripts/publish.py verify "$BATCH"

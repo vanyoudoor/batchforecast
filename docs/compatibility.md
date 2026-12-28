@@ -3,8 +3,10 @@
 This is the test matrix, not a record of completed checks for every build. The 0.5.0 prebuilt native wheels target Linux x86-64, glibc 2.34 or newer and standard CPython 3.12–3.14 only. Use a matching interpreter and a compatible C++ runtime. See the [installation guide](install.md).
 
 Run **Native compatibility** in GitHub Actions manually. Select a runner
-and a standard CPython version (or the full matrix). It builds the seven
-local wheels from source distributions and runs the tests in four clean
+and a standard CPython version. The `all` platform option covers Ubuntu,
+Windows and Apple Silicon. Select `macos-15-intel` separately for an
+optional diagnostic; Intel Mac is not a release requirement or supported
+target. The workflow builds the seven local wheels from source distributions and runs the tests in four clean
 environments: base, ETS only, ARIMA only, and both. Tests import the
 installed packages, not the checkout. The job checks dependencies, native
 license files and examples, and prints dynamic library dependencies.
@@ -15,7 +17,7 @@ It neither uploads nor publishes distributions.
 | Ubuntu 24.04 | x86-64 | 3.12, 3.13, 3.14 | Default and fixed BLAS checks |
 | Windows Server 2025 | x86-64 | 3.12, 3.13, 3.14 | Default and fixed BLAS checks |
 | macOS 15 | Apple Silicon | 3.12, 3.13, 3.14 | Default dependency wheels |
-| macOS 15 | Intel | 3.12, 3.13, 3.14 | Use OpenBLAS for AutoARIMA |
+| macOS 15 | Intel (opt-in) | 3.12, 3.13, 3.14 | Use OpenBLAS for AutoARIMA |
 
 These are runner checks, not a claim that wheels are available for download
 or portable to older systems. They do not cover free-threaded Python, Linux
