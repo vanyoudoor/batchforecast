@@ -49,9 +49,11 @@ BatchForecast 是源自 [StatsForecast](https://github.com/Nixtla/statsforecast)
 | 设计重点 | 批量预测、逐商品选模与模块复用 | 丰富的统计模型与大规模预测 |
 | 安装方式 | 各模块独立，按需安装 | 统一安装完整预测库 |
 | 使用方式 | 用表格批量预测，或直接传数组调用单个算法 | 以表格预测接口为主 |
-| 按回测表现逐商品自动选模并返回预测 | 支持按每期误差或整段总量误差选模 | 无 |
-| 预测前核对预期商品名单和统一截止日期 | 漏报、多报或数据未更新到指定日期时指出具体商品 | 无 |
-| 整批重交时自动复用未变序列的结果 | 同一会话内只重算有变化的序列 | 无 |
+| 自动选模 | 用回测为每个商品选出模型并预测 | 无 |
+| 名单与截止日 | 标出漏报、多报或截止日期不符的商品 | 无 |
+| 会话缓存 | 重交全表时复用未变商品的预测结果 | 无 |
+
+后三行的“无”指没有对应的内置流程。
 
 ## 优点与用例
 
@@ -92,37 +94,24 @@ print(res.intervals)
 </details>
 
 <details>
-<summary>定期更新数据时，防缺期漏商品，改 1 条只重算 1 条</summary>
+<summary>一个商品少了一周数据，其他商品照常预测</summary>
 
-用 `fc.session(...)` 开启会话，可同时核对预期商品清单和共同截止日期；遇到某个商品缺数时只隔离缺数的商品，修复或只改一个商品再提交时，未变商品直接复用上次结果。
+从 A 的历史中删去一周。设置 `errors="isolate"`，分别拿到 B 的预测和 A 的失败记录。
 
 ```python
-import pandas as pd
 from batchforecast import Forecaster, Naive, SeasonalNaive
 from batchforecast.datasets import weekly_sales as df
 
-fc = Forecaster(models={"last": Naive(), "cycle": SeasonalNaive(3)}, freq="W-MON")
-# expected_ids 防整店漏报；expected_cutoff 检查所有商品是否都更新到同一天
-session = fc.session(
-    h=2, n_windows=2, step_size=2,
-    expected_ids=["A", "B"],
-    expected_cutoff=pd.Timestamp("2026-02-16"),
+fc = Forecaster(models=[Naive(), SeasonalNaive(3)], freq="W-MON")
+result = fc.select_forecast(
+    df.drop(index=3), h=2, n_windows=2, step_size=2, errors="isolate"
 )
-# 1）模拟 A 缺了一周：自动标出缺口，同时照常交付 B 的预测
-partial = session.update(df.drop(index=3))
-print(partial.status, [(e.entity_id, e.code) for e in partial.failures])
-print(partial.points)
-
-# 2）补齐后提交完整表；之后只修订 B 的最新销量，A 直接复用不重算
-fixed = session.update(df)
-revised = df.copy()
-revised.loc[(revised.unique_id == "B") & (revised.ds == "2026-02-16"), "y"] = 4
-updated = session.update(revised)
-print(updated.status)
-print(updated.points)
+print(result.status)
+print([(e.entity_id, e.code) for e in result.failures])
+print(result.summary)
 ```
 
-每次只需提交最新完整表，不用自己记录“改了哪几行”。更换模型或截止日期时，重新建一个 `session` 即可。
+状态为 `partial`：A 报 `missing_time`，B 未来两周的预测合计为 **4**。默认不启用隔离，遇错会停止。
 
 </details>
 
@@ -184,88 +173,103 @@ print(result.points)
 
 </details>
 
-### 3. 已经有自己的预测脚本，不想为了几个算法重构代码？直接调用纯预测函数，传数组就拿结果，不绑 pandas
+### 3. 商品都报齐了吗？核对名单，再查每个商品是否更新到截止日
 
 <details>
-<summary>输入一串历史数字，同时拿到点预测和 90% 原生区间</summary>
+<summary>整份文件里都没有 B，怎么发现漏报？</summary>
 
-装了基础版，或只单装 `batchforecast_baselines` 都能运行。日期、商品编号和打分全留在你原来的程序里，传进历史列表就能拿到预测值和上下界。
+缺期检查找不到一行都没报的商品。用独立的商品清单提供预期编号。
 
 ```python
-from batchforecast_baselines import SeasonalNaive, forecast_with_intervals
+from batchforecast import Forecaster, ForecastError, Naive
+from batchforecast.datasets import weekly_sales as df
 
-# 把 2 改成你数据的周期长度；levels 可一次传多个百分数，如 [80, 95]
-def predict_range(history, horizon):
-    return forecast_with_intervals(history, SeasonalNaive(2), h=horizon, levels=[90])
-
-# 传入按时间从早到晚排列的历史数值，以及要预测的步数；依次打印点预测、90% 下界和上界
-res = predict_range([2, 8, 4, 6], 3)
-print(res.mean.tolist())
-print(res.lower[90].round(2).tolist())
-print(res.upper[90].round(2).tolist())
+fc = Forecaster(models=[Naive()], freq="W-MON")
+only_a = df[df.unique_id == "A"]
+try:
+    fc.select_forecast(only_a, h=2, n_windows=2, expected_ids=["A", "B"])
+except ForecastError as exc:
+    if exc.code != "roster_mismatch":
+        raise
+    print(exc.context)
 ```
+
+检查结果为 `{"missing": ["B"], "extra": []}`。名单不符会阻止整批预测，即使启用了隔离模式。
 
 </details>
 
 <details>
-<summary>把多条等长历史放进二维数组，一次批量算完</summary>
+<summary>B 有记录，但销量少更新了一周</summary>
 
-装了基础版，或只单装 `batchforecast_baselines` 都能运行。每行是一条序列，一次向量化调用直接返回全部预测结果。
+两个商品都在表里，但 B 只更新到 2 月 9 日。要求每条历史都截止于 2 月 16 日。
 
 ```python
-from batchforecast_baselines import WindowAverage, forecast_batch
+import pandas as pd
+from batchforecast import Forecaster, Naive, SeasonalNaive
+from batchforecast.datasets import weekly_sales as df
 
-# 换成你的数据：每行一个商品，从左到右按时间排序，要求长度相同
-sales = [[2, 3, 6, 9], [1, 2, 4, 6]]
-# WindowAverage(3) 取最近 3 期均值，h=2 向后预测 2 期
-print(forecast_batch(sales, WindowAverage(3), h=2).tolist())  # [[6.0, 6.0], [4.0, 4.0]]
+fc = Forecaster(models=[Naive(), SeasonalNaive(3)], freq="W-MON")
+late = df.drop(df[df.unique_id == "B"].index[-1])
+result = fc.select_forecast(
+    late, h=2, n_windows=2, step_size=2,
+    expected_cutoff=pd.Timestamp("2026-02-16"), errors="isolate",
+)
+for error in result.failures:
+    print(error.entity_id, error.code, error.context.get("actual_cutoff"))
+print(result.summary)
 ```
 
-如果各条序列长度不一致，逐条调用 `forecast_series` 即可。
+B 报 `cutoff_mismatch`。结果中只有 A，避免把起算日期相差一周的预测混在一起。
 
 </details>
 
-### 4. 只需要预测或评分？按需安装独立模块，也可以组合使用
+### 4. 只改了一个商品的销量？用会话缓存只重算这一个
+
+同一会话会在内存中缓存上次更新成功的结果。每次提交完整表，未变的序列无需重新拟合和预测。更换模型或指定的截止日期时，请新建会话。
 
 <details>
-<summary>只装 1 个预测模块 batchforecast_baselines，不装主包和 pandas</summary>
+<summary>修订 B，自动复用 A 的预测，不用自己记录改了哪些行</summary>
 
-在新环境中，从源码根目录执行 `python -m pip install ./packages/ts_baselines`.
+把 B 最后一周的销量从 2 更正为 4，仍然提交 A 和 B 的完整历史。
 
 ```python
-from batchforecast_baselines import TSB, forecast_batch
+from batchforecast import Forecaster, Naive, SeasonalNaive
+from batchforecast.datasets import weekly_sales as df
 
-# 换成你的数据：每行一个商品，从左到右按时间排序，要求等长且非负
-sales = [[0, 4, 0, 0], [0, 0, 0, 4]]
-# 按需调整平滑系数和预测步数 h
-print(forecast_batch(sales, TSB(alpha_d=0.2, alpha_p=0.5), h=2).tolist())
-# [[0.5, 0.5], [2.0, 2.0]]
+fc = Forecaster(models=[Naive(), SeasonalNaive(3)], freq="W-MON")
+session = fc.session(h=2, n_windows=2, step_size=2)
+print(session.update(df).summary)
+
+revised = df.copy()
+revised.loc[(revised.unique_id == "B") & (revised.ds == "2026-02-16"), "y"] = 4
+print(session.update(revised).summary)
 ```
+
+B 未来两周的预测合计从 **4 变为 8**，A 复用上次结果，仍为 **10**。
 
 </details>
 
 <details>
-<summary>只装预测和评分 2 个模块，拿自己的模型与基线同场打分</summary>
+<summary>修订时漏了一周，会不会误用上次的预测？</summary>
 
-使用基础版，或从源码根目录只安装两个模块： `python -m pip install ./packages/ts_baselines ./packages/ts_eval`.
+先提交两条完整历史，再从 A 中删掉一周。
 
 ```python
-from batchforecast_baselines import SeasonalNaive, forecast_series
-from batchforecast_eval import evaluate_and_select
+from batchforecast import Forecaster, Naive, SeasonalNaive
+from batchforecast.datasets import weekly_sales as df
 
-# 换成你的历史数据、后续真实值，以及你自己的模型当时给出的预测
-history = [2, 8, 4, 6]
-actual = [4, 7]
-custom = [5, 5]
-# 修改周期长度（这里为 2），预测步数与真实值长度保持一致
-baseline = forecast_series(history, SeasonalNaive(2), h=len(actual))
-keys = [(len(history), len(history) + i + 1) for i in range(len(actual))]
-scores = evaluate_and_select(keys, actual, {
-    "seasonal": list(zip(keys, baseline, strict=True)),
-    "custom": list(zip(keys, custom, strict=True)),
-})
-print(scores.winner)  # seasonal
+fc = Forecaster(models=[Naive(), SeasonalNaive(3)], freq="W-MON")
+session = fc.session(h=2, n_windows=2, step_size=2)
+session.update(df)
+broken = session.update(df.drop(index=3))
+print(broken.status, broken.summary)
+print([(e.entity_id, e.code) for e in broken.failures])
+
+fixed = session.update(df)
+print(fixed.status, fixed.summary)
 ```
+
+A 因缺期失败后，旧结果会从缓存中移除，这一批只返回 B。补回缺失的一周后，A 会重新计算，结果中又有两个商品。
 
 </details>
 

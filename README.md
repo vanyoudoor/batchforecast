@@ -49,9 +49,11 @@ BatchForecast grew out of work on [StatsForecast](https://github.com/Nixtla/stat
 | Design focus | Batch forecasting, per-series selection and reusable modules | A broad range of statistical models and large-scale forecasting |
 | Installation | Install modules independently as needed | Install the full forecasting library |
 | Usage | Forecast from a table or pass arrays directly to individual algorithms | Primarily a table-based forecasting API |
-| Automatically select a candidate per series from backtests and return its forecast | Select by per-step or horizon-total error | No |
-| Check the expected series list and a shared cutoff before forecasting | Identify missing, unexpected or lagging series | No |
-| Automatically reuse results for unchanged series on batch resubmission | Recompute only changed series within a session | No |
+| Auto model selection | Backtest models for each series and use the winner to forecast | No |
+| ID and cutoff checks | Flag missing or unexpected IDs and mismatched end dates | No |
+| Session cache | Reuse forecasts for unchanged series on resubmission | No |
+
+In the last three rows, “No” means no equivalent built-in workflow.
 
 ## Features and examples
 
@@ -92,37 +94,24 @@ Only three columns are needed: product ID `unique_id`, date `ds`, and value `y`.
 </details>
 
 <details>
-<summary>Check rosters and cutoffs, isolate gaps, and recompute only revised series</summary>
+<summary>One product is missing a week. Keep the other forecasts.</summary>
 
-Open a session with `fc.session(...)` to verify expected product IDs and a shared cutoff date, isolate any product with a missing week, and reuse unchanged series when you later revise a single product.
+Remove one week from A’s history. Set `errors="isolate"` to get B’s forecast and a separate failure report for A.
 
 ```python
-import pandas as pd
 from batchforecast import Forecaster, Naive, SeasonalNaive
 from batchforecast.datasets import weekly_sales as df
 
-fc = Forecaster(models={"last": Naive(), "cycle": SeasonalNaive(3)}, freq="W-MON")
-# expected_ids catches missing products; expected_cutoff ensures every series ends on the same date
-session = fc.session(
-    h=2, n_windows=2, step_size=2,
-    expected_ids=["A", "B"],
-    expected_cutoff=pd.Timestamp("2026-02-16"),
+fc = Forecaster(models=[Naive(), SeasonalNaive(3)], freq="W-MON")
+result = fc.select_forecast(
+    df.drop(index=3), h=2, n_windows=2, step_size=2, errors="isolate"
 )
-# 1) Simulate a missing week for A: flag the gap while still forecasting B
-partial = session.update(df.drop(index=3))
-print(partial.status, [(e.entity_id, e.code) for e in partial.failures])
-print(partial.points)
-
-# 2) Submit the fixed table; later revise only B and A is reused without recomputing
-fixed = session.update(df)
-revised = df.copy()
-revised.loc[(revised.unique_id == "B") & (revised.ds == "2026-02-16"), "y"] = 4
-updated = session.update(revised)
-print(updated.status)
-print(updated.points)
+print(result.status)
+print([(e.entity_id, e.code) for e in result.failures])
+print(result.summary)
 ```
 
-Always submit the full latest table—no need to track changed rows yourself. Create a new session when changing models or the cutoff date.
+The status is `partial`: A reports `missing_time`, and B’s two-week forecast totals **4**. The default is to stop on error.
 
 </details>
 
@@ -184,88 +173,103 @@ These models require nonnegative values. Avoid filling missing reports or stocko
 
 </details>
 
-### 3. Already have a Python pipeline and don't want to rewrite it? Call standalone array functions directly—no pandas needed
+### 3. Missing products or outdated sales? Check IDs and cutoff dates
 
 <details>
-<summary>Pass a single list of numbers and get both point forecasts and 90% native intervals</summary>
+<summary>Catch an entire product missing from the file</summary>
 
-Works with base or standalone `batchforecast_baselines`. Keep dates, IDs, and scoring in your own code—pass historical values and get point forecasts plus prediction bounds back.
+A gap check cannot detect a product with no rows. Pass the expected IDs from a separate product list.
 
 ```python
-from batchforecast_baselines import SeasonalNaive, forecast_with_intervals
+from batchforecast import Forecaster, ForecastError, Naive
+from batchforecast.datasets import weekly_sales as df
 
-# Replace 2 with your cycle length; pass multiple levels like [80, 95] if needed
-def predict_range(history, horizon):
-    return forecast_with_intervals(history, SeasonalNaive(2), h=horizon, levels=[90])
-
-# Pass past values in chronological order and the horizon; print points, 90% lower and upper bounds
-res = predict_range([2, 8, 4, 6], 3)
-print(res.mean.tolist())
-print(res.lower[90].round(2).tolist())
-print(res.upper[90].round(2).tolist())
+fc = Forecaster(models=[Naive()], freq="W-MON")
+only_a = df[df.unique_id == "A"]
+try:
+    fc.select_forecast(only_a, h=2, n_windows=2, expected_ids=["A", "B"])
+except ForecastError as exc:
+    if exc.code != "roster_mismatch":
+        raise
+    print(exc.context)
 ```
+
+The check reports `{"missing": ["B"], "extra": []}`. A roster mismatch stops the whole batch, even in isolation mode.
 
 </details>
 
 <details>
-<summary>Forecast a 2D array of equal-length series in one call</summary>
+<summary>Find a product whose sales are a week out of date</summary>
 
-Works with base or standalone `batchforecast_baselines`. Put one series per row and get all forecasts back in one vectorized call.
+Both IDs are present, but B’s history ends on February 9. Require every history to end on February 16.
 
 ```python
-from batchforecast_baselines import WindowAverage, forecast_batch
+import pandas as pd
+from batchforecast import Forecaster, Naive, SeasonalNaive
+from batchforecast.datasets import weekly_sales as df
 
-# Replace with equal-length histories: one series per row, oldest first
-sales = [[2, 3, 6, 9], [1, 2, 4, 6]]
-# WindowAverage(3) averages the last 3 steps; h=2 forecasts 2 steps ahead
-print(forecast_batch(sales, WindowAverage(3), h=2).tolist())  # [[6.0, 6.0], [4.0, 4.0]]
+fc = Forecaster(models=[Naive(), SeasonalNaive(3)], freq="W-MON")
+late = df.drop(df[df.unique_id == "B"].index[-1])
+result = fc.select_forecast(
+    late, h=2, n_windows=2, step_size=2,
+    expected_cutoff=pd.Timestamp("2026-02-16"), errors="isolate",
+)
+for error in result.failures:
+    print(error.entity_id, error.code, error.context.get("actual_cutoff"))
+print(result.summary)
 ```
 
-For series of different lengths, call `forecast_series` on each one.
+B reports `cutoff_mismatch`. Only A appears in the forecast, so you don’t mix forecasts that start a week apart.
 
 </details>
 
-### 4. Only need forecasts or scores? Install modules individually or combine them
+### 4. Corrected one product’s sales? Use the session cache to recompute just that product
+
+The session caches successful results from the previous update in memory. Send the full table each time. Unchanged series skip model fitting and forecasting. Start a new session if you change the models or the required cutoff.
 
 <details>
-<summary>Install just batchforecast_baselines—no main package or pandas</summary>
+<summary>Revise B and reuse A’s forecast without tracking changed rows</summary>
 
-In a fresh environment, from the source root run `python -m pip install ./packages/ts_baselines`.
+Correct B’s final weekly sales from 2 to 4 and resubmit both products.
 
 ```python
-from batchforecast_baselines import TSB, forecast_batch
+from batchforecast import Forecaster, Naive, SeasonalNaive
+from batchforecast.datasets import weekly_sales as df
 
-# Replace with equal-length nonnegative histories: one series per row, oldest first
-sales = [[0, 4, 0, 0], [0, 0, 0, 4]]
-# Adjust smoothing parameters and horizon h as needed
-print(forecast_batch(sales, TSB(alpha_d=0.2, alpha_p=0.5), h=2).tolist())
-# [[0.5, 0.5], [2.0, 2.0]]
+fc = Forecaster(models=[Naive(), SeasonalNaive(3)], freq="W-MON")
+session = fc.session(h=2, n_windows=2, step_size=2)
+print(session.update(df).summary)
+
+revised = df.copy()
+revised.loc[(revised.unique_id == "B") & (revised.ds == "2026-02-16"), "y"] = 4
+print(session.update(revised).summary)
 ```
+
+B’s two-week forecast changes from **4 to 8**. A’s cached total stays at **10**.
 
 </details>
 
 <details>
-<summary>Install just forecasting + scoring modules to benchmark your own model</summary>
+<summary>What happens to the cached forecast if a week goes missing?</summary>
 
-Use the base package or install just two modules from the source root: `python -m pip install ./packages/ts_baselines ./packages/ts_eval`.
+Start with two valid histories, then remove one week from A.
 
 ```python
-from batchforecast_baselines import SeasonalNaive, forecast_series
-from batchforecast_eval import evaluate_and_select
+from batchforecast import Forecaster, Naive, SeasonalNaive
+from batchforecast.datasets import weekly_sales as df
 
-# Replace with your past history, later actual values, and your model's forecast
-history = [2, 8, 4, 6]
-actual = [4, 7]
-custom = [5, 5]
-# Set the cycle length (here 2); forecast the same number of steps as actual
-baseline = forecast_series(history, SeasonalNaive(2), h=len(actual))
-keys = [(len(history), len(history) + i + 1) for i in range(len(actual))]
-scores = evaluate_and_select(keys, actual, {
-    "seasonal": list(zip(keys, baseline, strict=True)),
-    "custom": list(zip(keys, custom, strict=True)),
-})
-print(scores.winner)  # seasonal
+fc = Forecaster(models=[Naive(), SeasonalNaive(3)], freq="W-MON")
+session = fc.session(h=2, n_windows=2, step_size=2)
+session.update(df)
+broken = session.update(df.drop(index=3))
+print(broken.status, broken.summary)
+print([(e.entity_id, e.code) for e in broken.failures])
+
+fixed = session.update(df)
+print(fixed.status, fixed.summary)
 ```
+
+The failed update for A removes its cached result. Only B is returned. Once you restore the missing week, A is recomputed and both products are back.
 
 </details>
 
