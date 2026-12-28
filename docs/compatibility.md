@@ -1,6 +1,6 @@
 # Platform checks
 
-This is the test matrix, not a record of completed checks for every build. The local 0.5.0rc2 wheel kits target Linux x86-64, glibc 2.34 or newer and standard CPython 3.12–3.14 only. Use a matching interpreter and a compatible C++ runtime. See [installation](../README.md#installation).
+This is the test matrix, not a record of completed checks for every build. The local 0.5.0rc2 wheel kits target Linux x86-64, glibc 2.34 or newer and standard CPython 3.12–3.14 only. Use a matching interpreter and a compatible C++ runtime. See the [installation guide](install.md).
 
 Run **Native compatibility** in GitHub Actions manually. Select a runner
 and a standard CPython version (or the full matrix). It builds the seven
@@ -42,7 +42,7 @@ your machine's CPU configuration.
 The platform selector requests the older deployment-target wheels, not a
 different version of Python or macOS. It does not establish support for
 macOS 10.15. Do not use these Intel wheels on Apple Silicon. Then follow the
-[installation instructions](../README.md#installation).
+[installation guide](install.md).
 
 ## Numerical reproducibility
 

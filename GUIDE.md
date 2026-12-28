@@ -1,6 +1,6 @@
 # From one forecast to a repeatable decision
 
-[Install](README.md#installation) · [API reference](docs/api.md) · [Run the session example](examples/updates.py)
+[Install](docs/install.md) · [API reference](docs/api.md) · [Run the session example](examples/updates.py)
 
 Use the sections in order in a Python session. Everything through the snapshot example runs with the five base packages. No downloads or business data are needed.
 
