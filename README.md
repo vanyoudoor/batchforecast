@@ -36,31 +36,24 @@ Pick your own candidate models, switch between daily dispatch and weekly purchas
 
 ## Installation
 
-Pre-release (not yet on PyPI). Use a fresh standard CPython 3.12–3.14 virtual environment.
-
-**Base package (from source, pure Python):**
+Use a fresh standard CPython 3.12–3.14 environment. From an index hosting the release:
 
 ```bash
-python -m pip install ./packages/series_plan ./packages/ts_baselines ./packages/ts_calibration ./packages/ts_eval .
+python -m pip install batchforecast
 ```
 
 <details>
-<summary>Prebuilt wheel kit (Linux x86-64, includes AutoETS &amp; AutoARIMA)</summary>
+<summary>Optional AutoETS and AutoARIMA wheels (Linux x86-64)</summary>
 
-Targets Linux x86-64 (glibc 2.34+, compatible C++ runtime) and standard CPython 3.12–3.14. From the kit directory—where `wheels/` contains only the seven project wheels for your interpreter—run in Bash:
+Requires glibc 2.34+ and a compatible C++ runtime. To install both without a compiler:
 
 ```bash
-sha256sum -c SHA256SUMS
-python -m pip install --only-binary=:all: wheels/*.whl
-python -m pip check
-python -I examples/first.py
+python -m pip install --only-binary=:all: "batchforecast[ets,arima]"
 ```
-
-Third-party dependencies still need a package index or local cache. Do not mix builds with the same version number.
 
 </details>
 
-For optional `AutoETS` / `AutoARIMA` source builds (C++20 + Eigen 3.4.1), local wheel extras (`batchforecast[ets,arima]`), or Intel Mac OpenBLAS setup, see the [Installation Guide](docs/install.md) and [Platform Checks](docs/compatibility.md).
+For [source installs and local wheels](docs/install.md), including native builds on other platforms (C++20 and Eigen 3.4.1), see the installation guide. Check [platform notes](docs/compatibility.md) before installing AutoARIMA on Intel Mac.
 
 ## Why BatchForecast?
 
@@ -366,14 +359,14 @@ print(res.summary)
 ## Documentation
 
 - [User Guide (`GUIDE.md`)](GUIDE.md): End-to-end walkthrough covering CSV rules, frequencies, scoring, calibration, sessions, and automatic models
-- [Installation Guide (`docs/install.md`)](docs/install.md): Prebuilt wheel kits, source builds with Eigen/C++20, extras, and Intel Mac notes
+- [Installation Guide (`docs/install.md`)](docs/install.md): Prebuilt wheels, source builds with Eigen/C++20, extras, and Intel Mac notes
 - [API Reference (`docs/api.md`)](docs/api.md): Full signatures, return types, error codes, and edge cases
 - [Platform Checks (`docs/compatibility.md`)](docs/compatibility.md): Tested OS/Python matrix, Intel Mac OpenBLAS instructions, and numerical reproducibility
 - Runnable scripts: [examples/first.py](examples/first.py) (one-call quickstart) · [examples/updates.py](examples/updates.py) (incremental session workflow)
 
 ## License & Contributing
 
-Unreleased. [Apache-2.0](LICENSE) · [NOTICE](NOTICE). Not an official StatsForecast release or a drop-in replacement.
+[Release notes](CHANGELOG.md) · [Apache-2.0](LICENSE) · [NOTICE](NOTICE). Not an official StatsForecast release or a drop-in replacement.
 
 Found a bug or have an idea? Open an issue with your version, OS, install profile, a minimal example using synthetic data, and expected output.
 

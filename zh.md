@@ -36,31 +36,24 @@ print(weekly.summary)
 
 ## 安装
 
-预发布版（尚未上架 PyPI），请使用标准 CPython 3.12–3.14 的全新虚拟环境。
-
-**基础版（源码安装，纯 Python）：**
+请使用标准 CPython 3.12–3.14 的全新虚拟环境。从提供本版本的包索引安装：
 
 ```bash
-python -m pip install ./packages/series_plan ./packages/ts_baselines ./packages/ts_calibration ./packages/ts_eval .
+python -m pip install batchforecast
 ```
 
 <details>
-<summary>预编译 wheel 安装包（Linux x86-64，含 AutoETS 与 AutoARIMA）</summary>
+<summary>可选的 AutoETS 与 AutoARIMA 预编译 wheel（Linux x86-64）</summary>
 
-适用于 Linux x86-64（glibc 2.34+、兼容 C++ 运行库）与标准 CPython 3.12–3.14。在安装包目录下（`wheels/` 中只保留对应解释器的 7 个项目 wheel）于 Bash 执行：
+需要 glibc 2.34+ 和兼容的 C++ 运行库。以下命令无需编译器：
 
 ```bash
-sha256sum -c SHA256SUMS
-python -m pip install --only-binary=:all: wheels/*.whl
-python -m pip check
-python -I examples/first.py
+python -m pip install --only-binary=:all: "batchforecast[ets,arima]"
 ```
-
-第三方依赖仍需通过包索引或本地缓存获取。请勿混装同版本号的不同构建。
 
 </details>
 
-如需从源码编译可选的 `AutoETS` / `AutoARIMA`（需 C++20 与 Eigen 3.4.1）、使用本地 wheel extras（`batchforecast[ets,arima]`），或查看 Intel Mac 的 OpenBLAS 配置，请见[安装指南](docs/install.md)与[平台验证说明](docs/compatibility.md)。
+从源码、本地 wheel 安装，或在其他平台编译可选模型（需 C++20 与 Eigen 3.4.1），请见[安装指南](docs/install.md)。Intel Mac 安装 AutoARIMA 前请先读[平台说明](docs/compatibility.md)。
 
 ## 为什么选择 BatchForecast？
 
@@ -366,14 +359,14 @@ print(res.summary)
 ## 文档与示例
 
 - [使用手册 (`GUIDE.md`)](GUIDE.md)：从 CSV 规范、频率、选模、区间校准、增量会话到自动模型的完整实战
-- [安装指南 (`docs/install.md`)](docs/install.md)：预编译 wheel 安装包、C++20 / Eigen 源码编译、extras 与 Intel Mac 说明
+- [安装指南 (`docs/install.md`)](docs/install.md)：预编译 wheel、C++20 / Eigen 源码编译、extras 与 Intel Mac 说明
 - [API 文档 (`docs/api.md`)](docs/api.md)：完整函数签名、返回结构、错误码与边界说明
 - [平台验证说明 (`docs/compatibility.md`)](docs/compatibility.md)：验证矩阵、Intel Mac OpenBLAS 配置与数值复现说明
 - 可运行脚本：[examples/first.py](examples/first.py)（一行预测）· [examples/updates.py](examples/updates.py)（增量会话完整流程）
 
 ## 许可与参与改进
 
-尚未公开发布。项目自有部分采用 [Apache-2.0](LICENSE) 许可（详见 [NOTICE](NOTICE)），非 StatsForecast 官方版本，也不追求全接口替换。
+[版本说明](CHANGELOG.md) · 项目自有部分采用 [Apache-2.0](LICENSE) 许可（详见 [NOTICE](NOTICE)），非 StatsForecast 官方版本，也不追求全接口替换。
 
 遇到问题或有建议，欢迎提 Issue，附上版本、系统环境、安装配置、基于合成数据的最小复现代码及预期结果。
 

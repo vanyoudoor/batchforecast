@@ -2,6 +2,14 @@
 
 Forecast many time series from one table. Each series gets the model with the lowest backtest error among the candidates. You get a pandas DataFrame, ready to save.
 
+## Install
+
+```bash
+python -m pip install batchforecast
+```
+
+To add both optional models on Linux x86-64 (glibc 2.34+ and a compatible C++ runtime), use `python -m pip install --only-binary=:all: "batchforecast[ets,arima]"`. For source builds, including other platforms, see the [installation guide](https://github.com/vanyoudoor/batchforecast/blob/main/docs/install.md).
+
 ## One call
 
 ```python

@@ -1,6 +1,6 @@
 # `batchforecast_ets`: Standalone AutoETS Forecasting
 
-Distribution name: `batchforecast-ets` (optional native extension package, `0.5.0rc1` internal trial).
+Distribution name: `batchforecast-ets` (optional native extension package, `0.5.0`).
 
 Standalone single-series AutoETS package independent of `batchforecast`, `batchforecast-series-plan`, `batchforecast-baselines`, `batchforecast-calibration`, `batchforecast-eval`, and `statsforecast`. At runtime it executes its own compiled C++20 extension and does not require `statsforecast` or any upstream source tree.
 
@@ -16,7 +16,7 @@ Standalone single-series AutoETS package independent of `batchforecast`, `batchf
 
 This package extracts and adapts ETS code from `Nixtla/statsforecast` (Apache License 2.0, commit `16c33ee2bf9a4699e7fb1b57902d396a1fd9c08d`) and compiles against external **Eigen 3.4.1** headers (`EIGEN_MPL2_ONLY`) and **pybind11 3.1.0** headers at build time. Eigen and pybind11 source trees are not bundled in the sdist, though header templates and inline definitions are compiled into the binary extension inside wheels.
 
-See [NOTICE.md](NOTICE.md), [LICENSE](LICENSE), and `licenses/` for full provenance, Eigen source-retrieval links, third-party notices, and the per-file modification log. Licensing and legal review is **not** complete.
+See [NOTICE.md](https://github.com/vanyoudoor/batchforecast/blob/main/packages/ts_ets/NOTICE.md), [LICENSE](https://github.com/vanyoudoor/batchforecast/blob/main/packages/ts_ets/LICENSE), and `licenses/` for full provenance, Eigen source-retrieval links, third-party notices, and the per-file modification log. The notices document provenance and do not constitute legal advice.
 
 ## Building from Source and Installing
 

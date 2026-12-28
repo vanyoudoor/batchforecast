@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "batchforecast"
-version = "0.5.0rc2"
+version = "0.5.0"
 description = "Batch time-series forecasting, backtesting, and per-series model selection."
 readme = "PYPI.md"
 license = "Apache-2.0"
@@ -13,19 +13,26 @@ requires-python = ">=3.12,<3.15"
 dependencies = [
     "numpy==2.5.5",
     "pandas==3.1.2",
-    "batchforecast-series-plan==0.5.0rc1",
-    "batchforecast-baselines==0.5.0rc1",
-    "batchforecast-calibration==0.5.0rc1",
-    "batchforecast-eval==0.5.0rc1",
+    "batchforecast-series-plan==0.5.0",
+    "batchforecast-baselines==0.5.0",
+    "batchforecast-calibration==0.5.0",
+    "batchforecast-eval==0.5.0",
 ]
 
 [project.optional-dependencies]
 ets = [
-    "batchforecast-ets==0.5.0rc1",
+    "batchforecast-ets==0.5.0",
 ]
 arima = [
-    "batchforecast-arima==0.5.0rc1",
+    "batchforecast-arima==0.5.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/vanyoudoor/batchforecast"
+Documentation = "https://github.com/vanyoudoor/batchforecast/blob/main/docs/api.md"
+Repository = "https://github.com/vanyoudoor/batchforecast.git"
+Issues = "https://github.com/vanyoudoor/batchforecast/issues"
+Changelog = "https://github.com/vanyoudoor/batchforecast/blob/main/CHANGELOG.md"
 
 [tool.uv.build-backend]
 module-name = "batchforecast"

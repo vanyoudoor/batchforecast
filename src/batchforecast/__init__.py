@@ -45,7 +45,7 @@ def _load_accurate_models() -> tuple[_Any, _Any]:
         extras = ",".join(m[2] for m in missing)
         raise ImportError(
             f"mode='accurate' requires {names} from optional package(s) {dists}; "
-            f"install with `batchforecast[{extras}]` from a local wheel source or install the matching wheel kit (not on PyPI)."
+            f"install with `batchforecast[{extras}]` from a matching package index or wheel directory; see the installation guide."
         )
     return loaded["AutoETS"], loaded["AutoARIMA"]
 

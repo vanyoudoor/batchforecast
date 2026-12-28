@@ -1,21 +1,29 @@
 # Installation Guide
 
-BatchForecast `0.5.0rc2` is a pre-release and is not yet published on PyPI. The main package is at `0.5.0rc2`; the six standalone packages remain at `0.5.0rc1`.
+Use a fresh standard CPython 3.12, 3.13, or 3.14 virtual environment. All seven projects use version `0.5.0`. Direct numerical dependencies are pinned to the tested versions (including NumPy 2.5.5 and pandas 3.1.2 for the main package). Keep other projects in separate environments if their requirements differ.
 
-Use a fresh standard CPython 3.12, 3.13, or 3.14 virtual environment. Do not mix builds that share the same version number.
+## 1. Install from an index or wheel directory
 
-## 1. Prebuilt wheel kit (Linux x86-64)
-
-The prebuilt kits target Linux x86-64 with glibc 2.34+, a compatible C++ runtime, and standard CPython 3.12, 3.13, or 3.14. Pick the kit that matches your interpreter.
-
-From the kit directory, run the following commands in Bash. The `wheels/` folder should contain only the seven project wheels for your platform and Python version. This installs the base package and both optional models (`AutoETS` and `AutoARIMA`) without a compiler or Eigen. Third-party dependencies still need a package index or local cache, and installation stops if a compatible wheel is missing.
+These commands require an index hosting the release. If it is not available, use the source instructions below. Choose **one** profile:
 
 ```bash
-sha256sum -c SHA256SUMS
-python -m pip install --only-binary=:all: wheels/*.whl
-python -m pip check
-python -I examples/first.py
+python -m pip install batchforecast
+python -m pip install --only-binary=:all: "batchforecast[ets]"
+python -m pip install --only-binary=:all: "batchforecast[arima]"
+python -m pip install --only-binary=:all: "batchforecast[ets,arima]"
 ```
+
+The five base wheels are pure Python. The optional native wheels target Linux x86-64, glibc 2.34+ and a compatible C++ runtime (GLIBCXX_3.4.29). For other platforms, see source builds below. The binary-only flag prevents accidental local compilation. Both optional packages are needed for `mode="accurate"`.
+
+With the matching project wheels in a local directory, add `--find-links=./wheels` and pin the requested version, for example:
+
+```bash
+python -m pip install --only-binary=:all: --find-links=./wheels "batchforecast[ets,arima]==0.5.0"
+python -m pip check
+python -I -c "import batchforecast as bf; from batchforecast.datasets import sales; print(bf.forecast(sales, h=7).head())"
+```
+
+Use only trusted wheels. Third-party dependencies still require an index unless also supplied locally; for a complete offline directory add `--no-index`. Do not mix builds with the same version number.
 
 ## 2. Base package from source (pure Python)
 
@@ -38,16 +46,6 @@ After installing the base packages above, build and install either or both optio
 ```bash
 export EIGEN_INCLUDE_DIR=/path/to/eigen-3.4.1
 python -m pip install ./packages/ts_ets ./packages/ts_arima
-```
-
-### Install with extras from a local wheel directory or index
-
-When installing from a local wheel directory or package index that includes the optional wheels, use extras:
-
-```bash
-python -m pip install "batchforecast[ets]"
-python -m pip install "batchforecast[arima]"
-python -m pip install "batchforecast[ets,arima]"
 ```
 
 ## 4. Standalone modules

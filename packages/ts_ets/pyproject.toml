@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "batchforecast-ets"
-version = "0.5.0rc1"
+version = "0.5.0"
 description = "Optional standalone AutoETS forecasting package with a compiled C++20 kernel."
 readme = "README.md"
-license = "Apache-2.0 AND MPL-2.0 AND BSD-3-Clause"
+license = "Apache-2.0 AND MPL-2.0 AND BSD-3-Clause AND (Apache-2.0 WITH LLVM-exception)"
 license-files = [
     "LICENSE",
     "NOTICE.md",
@@ -21,6 +21,13 @@ dependencies = [
     "scipy==1.18.1",
     "statsmodels==0.15.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/vanyoudoor/batchforecast"
+Documentation = "https://github.com/vanyoudoor/batchforecast/blob/main/packages/ts_ets/README.md"
+Repository = "https://github.com/vanyoudoor/batchforecast.git"
+Issues = "https://github.com/vanyoudoor/batchforecast/issues"
+Changelog = "https://github.com/vanyoudoor/batchforecast/blob/main/CHANGELOG.md"
 
 [tool.setuptools]
 include-package-data = false

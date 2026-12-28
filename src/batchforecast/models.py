@@ -34,7 +34,7 @@ def _import_optional(name: str):
         if exc.name == module_name:
             raise ImportError(
                 f"{name} requires optional package {dist_name}; install it with "
-                f"`batchforecast[{extra}]` from a local wheel source or install the matching wheel kit (not on PyPI)."
+                f"`batchforecast[{extra}]` from a matching package index or wheel directory; see the installation guide."
             ) from exc
         raise
     return getattr(module, name)

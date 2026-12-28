@@ -1,8 +1,8 @@
 # Provenance, Licensing, and Modification Log
 
-This document records the upstream sources, build-time header dependencies, bundled license texts, and per-file modifications for `batchforecast-ets` (`import batchforecast_ets`, `0.5.0rc1` internal trial).
+This document records the upstream sources, build-time header dependencies, bundled license texts, and per-file modifications for `batchforecast-ets` (`import batchforecast_ets`, `0.5.0`).
 
-> **Review status:** This notice records technical provenance and observed license texts for internal release-candidate preparation only. It does **not** represent a completed legal or licensing review, and final distribution clearance remains pending.
+> This notice identifies source archives, modifications and third-party terms. For wheels, the unmodified Eigen source corresponding to the compiled headers is available at the archive URL below under MPL-2.0; see the included license texts.
 
 ## Upstream Sources and Build-Time Header Dependencies
 
@@ -33,6 +33,7 @@ This document records the upstream sources, build-time header dependencies, bund
   - `Eigen/src/Core/arch/Default/BFloat16.h`: Apache-2.0 (`Copyright 2017 The TensorFlow Authors. All Rights Reserved.`), covered by `LICENSE` (Apache-2.0).
   - `Eigen/src/Core/arch/Default/Half.h`: MPL-2.0 with an embedded permissive notice for conversion routines (`Copyright (c) Fabian Giesen, 2016. All rights reserved. Redistribution and use in source and binary forms, with or without modification, are permitted.`).
   - `Eigen/src/Core/MathFunctions.h`: MPL-2.0 (`Copyright (c) 2021, NVIDIA CORPORATION. All rights reserved.`, alongside Eigen author notices).
+  - `Eigen/src/Core/util/ConfigureVectorization.h` and `Eigen/src/Core/util/Constants.h`: MPL-2.0 (`Copyright (C) 2020, Arm Limited and Contributors`, alongside Eigen author notices).
 - Note: The exact set of included Eigen headers may vary across compilers, standard libraries, architectures, and operating systems; re-audit headers on each build target before external distribution.
 
 ### 3. pybind11 3.1.0 (build-time C++ header-only dependency)
@@ -40,7 +41,7 @@ This document records the upstream sources, build-time header dependencies, bund
 - Source tree is **not** bundled in the sdist or wheel; PEP 517 build isolation installs `pybind11==3.1.0`.
 - **Binary wheel notice:** pybind11 is a header-only C++ library whose templates and inline binding definitions are compiled into the binary extension (`batchforecast_ets._kernel._lib`) distributed in wheels.
 - License: BSD-3-Clause (see `licenses/pybind11/LICENSE`, `Copyright (c) 2016 Wenzel Jakob <wenzel.jakob@epfl.ch>, All rights reserved.`).
-- Individual pybind11 headers include contributor copyright notices (including `The Pybind Development Team`, `The pybind Community`, and `Meta Platforms, Inc. and affiliates`) referencing the pybind11 `LICENSE` file.
+- See the header copyrights and the LLVM exception for `pybind11/detail/function_ref.h` below.
 - Upstream project: `https://github.com/pybind/pybind11` (PyPI `pybind11==3.1.0`).
 
 ### 4. Other Build/Runtime Components (Not Bundled)
@@ -62,15 +63,56 @@ This document records the upstream sources, build-time header dependencies, bund
 | `cpp/ets.cpp` | `src/ets.cpp` | 1) Added top provenance/modification comment; 2) Added `py::module_local()` to `py::enum_<Component>`, `py::enum_<Criterion>`, and `py::enum_<dist::Distribution>` to isolate pybind11 type registration from other extensions; numerical algorithm unchanged |
 | `cpp/module.cpp` | `src/statsforecast.cpp` (rewritten) | Registers only `ets::init(m)` and removes all non-ETS model families |
 | `src/batchforecast_ets/_kernel/ets.py` | `python/statsforecast/ets.py` | 1) Added top provenance/modification comment; 2) Removed `etssimulate()` and `simulate_ets()` (and updated `__all__`) to drop `statsforecast.simulation.sample_errors` callbacks; 3) Replaced the Classes 4/5 Monte Carlo simulation fallback in `_compute_pred_intervals()` with an explicit `ValueError`; 4) Imported `_calculate_intervals`, `_VALID_DISTRIBUTIONS`, and `results` from sibling `.distributions` instead of `.utils`; 5) Rewrote the Class 2 variance recurrence in algebraically equivalent form to avoid cancellation |
-| `src/batchforecast_ets/_kernel/distributions.py` | `python/statsforecast/distributions.py` + `python/statsforecast/utils.py` (excerpt) | Inlined the 5 ETS-required definitions from `utils.py` (`results`, `Distribution`, `_VALID_DISTRIBUTIONS`, `_quantiles`, `_calculate_intervals`) to remove `utils.py` and `utilsforecast` dependencies; kept strictly private inside `batchforecast-ets`; updated docstring to reflect package renaming |
+| `src/batchforecast_ets/_kernel/distributions.py` | `python/statsforecast/distributions.py` + `python/statsforecast/utils.py` (excerpt) | Trimmed comments and docstrings; inlined the 5 ETS-required definitions from `utils.py` (`results`, `Distribution`, `_VALID_DISTRIBUTIONS`, `_quantiles`, `_calculate_intervals`) to remove `utils.py` and `utilsforecast` dependencies; kept strictly private inside `batchforecast-ets`; updated docstring to reflect package renaming |
 | `src/batchforecast_ets/_kernel/__init__.py` | New file | One-line package docstring |
 | `src/batchforecast_ets/__init__.py` | New file | Re-exports public API |
 | `src/batchforecast_ets/models.py` | New file | Standalone single-series `AutoETS` wrapper; updated missing-extension error text to `batchforecast-ets` / `batchforecast_ets` |
-| `pyproject.toml`, `setup.py`, `MANIFEST.in` | New files | PEP 517/621/639 packaging metadata (`batchforecast-ets` `0.5.0rc1`, `>=3.12,<3.15`), explicit `EIGEN_INCLUDE_DIR` path/header check (version pinned by release process), `EIGEN_MPL2_ONLY`, portable C++20 flags with neutral path-prefix remapping (`-ffile-prefix-map` on GCC/Clang; `/experimental:deterministic` + `/pathmap:` on MSVC, untested) |
+| `pyproject.toml`, `setup.py`, `MANIFEST.in` | New files | PEP 517/621/639 packaging metadata (`batchforecast-ets` `0.5.0`, `>=3.12,<3.15`), explicit `EIGEN_INCLUDE_DIR` path/header check (version pinned by release process), `EIGEN_MPL2_ONLY`, portable C++20 flags with neutral path-prefix remapping (`-ffile-prefix-map` on GCC/Clang; `/experimental:deterministic` + `/pathmap:` on MSVC) |
 | `tests/test_ts_ets.py`, `tests/test_long_horizon.py`, `tests/README.md` | New files | Standalone unit tests (imports updated to `batchforecast_ets`) and English test criteria documentation |
 | `README.md`, `NOTICE.md` | New files | English package documentation, provenance, and modification log |
 
 ## Additional notices for included headers
+
+Eigen `Eigen/src/Core/arch/Default/Half.h` conversion routines:
+
+```
+// Copyright (c) Fabian Giesen, 2016
+// All rights reserved.
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted.
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+Copyright lines from pybind11 headers in the Linux build (see
+`licenses/pybind11/LICENSE` for the BSD terms):
+
+```
+Copyright (c) 2016 Wenzel Jakob <wenzel.jakob@epfl.ch>
+Copyright (c) 2016-2024 The Pybind Development Team.
+Copyright (c) 2016-2025 The Pybind Development Team.
+Copyright (c) 2017 Jason Rhinelander <jason@imaginary.ca>
+Copyright (c) 2017 Wenzel Jakob <wenzel.jakob@epfl.ch>
+Copyright (c) 2020-2024 The Pybind Development Team.
+Copyright (c) 2021 The Pybind Development Team.
+Copyright (c) 2022-2025 The pybind Community.
+Copyright (c) 2023 Dustin Spicuzza <dustin@virtualroadside.com>
+Copyright (c) 2023 The pybind Community.
+Copyright (c) 2024 The Pybind Development Team.
+Copyright (c) 2024 The pybind Community.
+Copyright (c) 2024-2025 The Pybind Development Team.
+Copyright (c) 2025 Hudson River Trading LLC <opensource@hudson-trading.com>
+Copyright (c) Meta Platforms, Inc. and affiliates.
+```
 
 The pybind11 3.1.0 header `pybind11/detail/function_ref.h` carries a BSD-style
 notice (Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.)

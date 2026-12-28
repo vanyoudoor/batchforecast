@@ -1,8 +1,8 @@
 # Provenance, Licensing, and Modification Log
 
-This document records the upstream sources, build-time header dependencies, bundled license texts, and per-file modifications for `batchforecast-arima` (`import batchforecast_arima`, `0.5.0rc1` internal trial).
+This document records the upstream sources, build-time header dependencies, bundled license texts, and per-file modifications for `batchforecast-arima` (`import batchforecast_arima`, `0.5.0`).
 
-> **Review status:** This notice records technical provenance and observed license texts from an independent header audit for internal release-candidate preparation only. It does **not** represent a completed legal or licensing review, and final distribution clearance remains pending.
+> This notice identifies source archives, modifications and third-party terms. For wheels, the unmodified Eigen source corresponding to the compiled headers is available at the archive URL below under MPL-2.0; see the included license texts.
 
 ## Upstream Sources and Build-Time Header Dependencies
 
@@ -47,12 +47,12 @@ This document records the upstream sources, build-time header dependencies, bund
 - Package-level license: BSD-3-Clause (`License-Expression: BSD-3-Clause`; see `licenses/pybind11/LICENSE`, `Copyright (c) 2016 Wenzel Jakob <wenzel.jakob@epfl.ch>, All rights reserved.`).
 - Header-level notices independently observed in the Linux CPython 3.13 compile header audit (34 unique pybind11 headers via `g++ -M`):
   - Contributor copyright notices referencing the pybind11 `LICENSE` file include `Wenzel Jakob`, `Jason Rhinelander`, `Dustin Spicuzza`, `The Pybind Development Team`, `The pybind Community`, `Hudson River Trading LLC`, and `Meta Platforms, Inc. and affiliates`.
-  - `pybind11/detail/function_ref.h`: carries both Meta's BSD-style notice (`Copyright (c) Meta Platforms, Inc. and affiliates.`) and an upstream LLVM header notice stating `Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.` (`SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception`). This header is included in the compilation closure, and the exception is reproduced below. Final package SPDX metadata remains subject to review.
+  - `pybind11/detail/function_ref.h`: carries both Meta's BSD-style notice (`Copyright (c) Meta Platforms, Inc. and affiliates.`) and an upstream LLVM header notice stating `Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.` (`SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception`). This header is included in the compilation closure, and the exception is reproduced below.
 - Upstream project: `https://github.com/pybind/pybind11` (PyPI `pybind11==3.1.0`).
 
 ### 4. Other Build/Runtime Components (Not Bundled)
 
-- `setuptools==84.2.1`: PEP 517 build backend only; not compiled into or bundled in wheels.
+- `setuptools==84.2.1` (MIT): PEP 517 build backend only; not compiled into or bundled in wheels.
 - `numpy==2.5.5`, `scipy==1.18.1`, `statsmodels==0.15.0`, `pandas==3.1.2`, `coreforecast==0.0.20`: external runtime dependencies installed separately; not bundled in the sdist or wheel. Note that `coreforecast` is retained because `batchforecast_arima._kernel.arima` imports `coreforecast.scalers.{boxcox, boxcox_lambda, inv_boxcox}` and `pandas` is retained because `_kernel.arima` and `_kernel.mstl` use `pandas` internally.
 - Platform C/C++ runtime libraries (for example, `libstdc++`, `libc++`, or MSVC runtime libraries) may be dynamically linked depending on the target toolchain and OS.
 
@@ -67,16 +67,57 @@ This document records the upstream sources, build-time header dependencies, bund
 | `cpp/arima.cpp` | `src/arima.cpp` | Added top provenance comment only; numerical and binding code unchanged (registers only free functions inside submodule `arima`; no `py::enum_` or `py::class_` types requiring `py::module_local()`) |
 | `cpp/module.cpp` | `src/statsforecast.cpp` (rewritten) | Registers only `arima::init(m)` and removes all non-ARIMA model families |
 | `src/batchforecast_arima/_kernel/arima.py` | `python/statsforecast/arima.py` | 1) Added top provenance/modification comment (updated package reference to `batchforecast_arima._kernel`); 2) Removed `simulate_arima()` (and its `__all__` entry) which imported `statsforecast.simulation.sample_errors`; 3) Resolves sibling `_lib`, `mstl`, and `distributions` via relative imports; remaining algorithm code unchanged |
-| `src/batchforecast_arima/_kernel/distributions.py` | `python/statsforecast/distributions.py` + `python/statsforecast/utils.py` (excerpt) | Inlined the 5 ARIMA-required definitions from `utils.py` (`Distribution`, `ArimaMethod`, `_VALID_DISTRIBUTIONS`, `_quantiles`, `_calculate_intervals`) to remove `utils.py` and `utilsforecast` dependencies; kept strictly private inside `batchforecast-arima` |
+| `src/batchforecast_arima/_kernel/distributions.py` | `python/statsforecast/distributions.py` + `python/statsforecast/utils.py` (excerpt) | Trimmed comments and docstrings; inlined the 5 ARIMA-required definitions from `utils.py` (`Distribution`, `ArimaMethod`, `_VALID_DISTRIBUTIONS`, `_quantiles`, `_calculate_intervals`) to remove `utils.py` and `utilsforecast` dependencies; kept strictly private inside `batchforecast-arima` |
 | `src/batchforecast_arima/_kernel/mstl.py` | `python/statsforecast/mstl.py` | Added top provenance comment only; code unchanged (used by `seas_heuristic` / `nsdiffs`) |
 | `src/batchforecast_arima/_kernel/__init__.py` | New file | One-line package docstring |
 | `src/batchforecast_arima/__init__.py` | New file | Re-exports public API |
 | `src/batchforecast_arima/models.py` | New file | Standalone single-series `AutoARIMA` wrapper; updated missing-extension error text to `batchforecast-arima` / `batchforecast_arima` |
-| `pyproject.toml`, `setup.py`, `MANIFEST.in` | New files | PEP 517/621/639 packaging metadata (`batchforecast-arima` `0.5.0rc1`, `>=3.12,<3.15`, preserving pinned runtime deps including `pandas` and `coreforecast`), explicit `EIGEN_INCLUDE_DIR` path/header check (version pinned by release process), `EIGEN_MPL2_ONLY`, portable C++20 flags with neutral path-prefix remapping (`-ffile-prefix-map` on GCC/Clang; `/experimental:deterministic` + `/pathmap:` on MSVC, untested). Removed the development build entrypoint `build_ext.py` |
-| `tests/test_ts_arima.py`, `tests/test_selection.py`, `tests/README.md` | New files | Standalone unit tests (imports updated to `batchforecast_arima`; no assertions weakened) and English test criteria documentation |
+| `pyproject.toml`, `setup.py`, `MANIFEST.in` | New files | PEP 517/621/639 packaging metadata (`batchforecast-arima` `0.5.0`, `>=3.12,<3.15`, preserving pinned runtime deps including `pandas` and `coreforecast`), explicit `EIGEN_INCLUDE_DIR` path/header check (version pinned by release process), `EIGEN_MPL2_ONLY`, portable C++20 flags with neutral path-prefix remapping (`-ffile-prefix-map` on GCC/Clang; `/experimental:deterministic` + `/pathmap:` on MSVC). Removed the development build entrypoint `build_ext.py` |
+| `tests/test_ts_arima.py`, `tests/test_selection.py`, `tests/platform_refs.py`, `tests/README.md` | New files | Standalone unit tests (imports updated to `batchforecast_arima`; no assertions weakened) and English test criteria documentation |
 | `README.md`, `NOTICE.md` | New files | English package documentation, provenance, independent header audit notes, and modification log |
 
 ## Additional notices for included headers
+
+Eigen `Eigen/src/Core/arch/Default/Half.h` conversion routines:
+
+```
+// Copyright (c) Fabian Giesen, 2016
+// All rights reserved.
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted.
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+Copyright lines from pybind11 headers in the Linux build (see
+`licenses/pybind11/LICENSE` for the BSD terms):
+
+```
+Copyright (c) 2016 Wenzel Jakob <wenzel.jakob@epfl.ch>
+Copyright (c) 2016-2024 The Pybind Development Team.
+Copyright (c) 2016-2025 The Pybind Development Team.
+Copyright (c) 2017 Jason Rhinelander <jason@imaginary.ca>
+Copyright (c) 2017 Wenzel Jakob <wenzel.jakob@epfl.ch>
+Copyright (c) 2020-2024 The Pybind Development Team.
+Copyright (c) 2021 The Pybind Development Team.
+Copyright (c) 2022-2025 The pybind Community.
+Copyright (c) 2023 Dustin Spicuzza <dustin@virtualroadside.com>
+Copyright (c) 2023 The pybind Community.
+Copyright (c) 2024 The Pybind Development Team.
+Copyright (c) 2024 The pybind Community.
+Copyright (c) 2024-2025 The Pybind Development Team.
+Copyright (c) 2025 Hudson River Trading LLC <opensource@hudson-trading.com>
+Copyright (c) Meta Platforms, Inc. and affiliates.
+```
 
 The pybind11 3.1.0 header `pybind11/detail/function_ref.h` carries a BSD-style
 notice (Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.)

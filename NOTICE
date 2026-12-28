@@ -1,4 +1,4 @@
-The five base distributions (main 0.5.0rc2, standalone modules 0.5.0rc1) contain only:
+The five base distributions (version 0.5.0) contain only:
   - batchforecast
   - batchforecast-series-plan
   - batchforecast-baselines
@@ -10,20 +10,21 @@ optional native extension packages (AutoARIMA / AutoETS), or Eigen headers.
 
 Distinction between the root repository source tree and the five base distributions:
 This repository source tree also contains two separate optional native extension
-packages, neither of which is included in the five base distributions or published:
-  - packages/ts_ets (batchforecast-ets==0.5.0rc1, optional `ets` extra in
-    pyproject.toml; local preparation only). See packages/ts_ets/NOTICE.md,
+packages, neither of which is included in the five base distributions:
+  - packages/ts_ets (batchforecast-ets==0.5.0, optional `ets` extra in
+    pyproject.toml). See packages/ts_ets/NOTICE.md,
     packages/ts_ets/LICENSE, and packages/ts_ets/licenses/ for its provenance,
     modified portions of Nixtla/statsforecast, Eigen 3.4.1 (-DEIGEN_MPL2_ONLY),
     and pybind11 3.1.0 notices.
-  - packages/ts_arima (batchforecast-arima==0.5.0rc1, optional `arima` extra in
-    pyproject.toml; local preparation only). See packages/ts_arima/NOTICE.md,
+  - packages/ts_arima (batchforecast-arima==0.5.0, optional `arima` extra in
+    pyproject.toml). See packages/ts_arima/NOTICE.md,
     packages/ts_arima/LICENSE, and packages/ts_arima/licenses/ for its provenance,
     modified portions of Nixtla/statsforecast, Eigen 3.4.1 (-DEIGEN_MPL2_ONLY),
     pybind11 3.1.0 (including header-level notices), and external runtime
     dependencies (including pandas and coreforecast).
 
-Licensing and legal review for the optional native packages remains pending.
+The project license does not replace the terms of third-party components.
+For corresponding Eigen sources and license texts, see each native NOTICE.md.
 
 Attribution note for the separate upstream project history:
   Copyright 2022 Nixtla
