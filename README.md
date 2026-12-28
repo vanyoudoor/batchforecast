@@ -6,7 +6,15 @@ Forecast many time series from a single table, or test candidate models on past 
 
 ## Installation
 
-0.5.0rc1 is not on PyPI. From the source root, install in a fresh CPython 3.12–3.14 virtual environment. Includes the table API, six baseline models and four standalone modules. No extension build required.
+0.5.0rc1 is not on PyPI. Use a fresh standard CPython 3.12–3.14 virtual environment. Do not mix builds with the same version number. Choose one route:
+
+**Already have a matching wheel kit?** From the kit directory, run this in Bash. The `wheels/` folder should contain only the seven project wheels for your platform and Python version. This installs the base package and both optional models without a compiler or Eigen. Third-party dependencies still need an index or local cache. Installation stops if a compatible wheel is missing.
+
+```bash
+python -m pip install --only-binary=:all: wheels/*.whl
+```
+
+**Source only?** From the source root, install the table API, six baseline models and four standalone modules. No extension build is needed for this base install.
 
 ```bash
 python -m pip install ./packages/series_plan ./packages/ts_baselines ./packages/ts_calibration ./packages/ts_eval .
@@ -44,10 +52,16 @@ from batchforecast import Forecaster, Naive, SeasonalNaive, WindowAverage
 from batchforecast.datasets import sales
 
 fc = Forecaster(models=[Naive(), SeasonalNaive(7), WindowAverage(14)], freq="D")
-print(fc.select_forecast(sales, h=7).summary)
+daily = fc.select_forecast(sales, h=7)
+weekly = daily.reselect(score_unit="window_total")
+print(daily.summary, weekly.summary, sep="\n")
 ```
 
-Each row shows one store’s selected model and forecast total for the next 7 days. By default, selection uses daily errors across four non-overlapping 7-day windows. To compare errors in weekly totals, add `score_unit="window_total"`.
+Both tables show one model and a seven-day forecast total per store. Over four non-overlapping seven-day windows, `daily` compares daily errors and `weekly` compares errors in weekly totals. Both use the same forecasts, without refitting.
+
+**Use your data:** replace `sales` with `fc.read_csv("history.csv")`. Supply just `unique_id,ds,y` (ID, date, observation). IDs such as `001` and `NA` stay intact.
+
+[Guide](GUIDE.md) · [API reference](docs/api.md): check reuse with `session.update(df).cache_report` on repeated full uploads. Pass `include_diagnostics=True` at selection to read automatic model structures and AICc from `.diagnostics`. For calibrated intervals, `.calibration_meta.shared_rank_groups` lists nominal levels that use the same lower and upper ranks.
 
 ## Why BatchForecast?
 
@@ -253,7 +267,8 @@ print(session.update(df).summary)
 
 revised = df.copy()
 revised.loc[(revised.unique_id == "B") & (revised.ds == "2026-02-16"), "y"] = 4
-print(session.update(revised).summary)
+updated = session.update(revised)
+print(updated.summary, updated.cache_report)
 ```
 
 B’s two-week forecast changes from **4 to 8**. A’s cached total stays at **10**.

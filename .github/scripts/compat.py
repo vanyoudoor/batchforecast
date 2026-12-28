@@ -1,0 +1,125 @@
+"""Manual runner checks only. No release artifacts or uploads."""
+
+import hashlib
+import os
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import tarfile
+import venv
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[2]
+WORK = Path(os.environ["RUNNER_TEMP"]) / "compat"
+DIST = WORK / "dist"
+BASE = ("series_plan", "ts_baselines", "ts_calibration", "ts_eval")
+NATIVE = ("ets", "arima")
+REV = "9df21dc8b4b576a7aa5c0094daa8d7e8b8be60f0"  # Eigen 3.4.1
+DIGEST = "a6f56b13dcbdfebaa995a80acf92ece024e3932e614afbd0b196036509a3f8b0"
+
+
+def run(*args):
+    print("+", *args, flush=True)
+    subprocess.run(args, check=True, cwd=ROOT)
+
+
+def eigen():
+    url = f"https://gitlab.com/libeigen/eigen/-/archive/{REV}/eigen-{REV}.tar.gz"
+    archive = WORK / "eigen.tar.gz"
+    run("curl", "--fail", "--location", "--retry", "3", "--max-time", "75",
+        "--proto", "=https", "-o", archive, url)
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != DIGEST:
+        raise ValueError("Unexpected Eigen archive SHA256")
+    with tarfile.open(archive) as t:
+        t.extractall(WORK, members=(m for m in t if m.isfile() and
+                     m.name.startswith(f"eigen-{REV}/Eigen/")), filter="data")
+    headers = WORK / f"eigen-{REV}"
+    assert (headers / "Eigen/Dense").is_file()
+    os.environ["EIGEN_INCLUDE_DIR"] = str(headers)
+
+
+def audit(model):
+    wheel, = DIST.glob(f"batchforecast_{model}-*.whl")
+    with zipfile.ZipFile(wheel) as z:
+        assert z.testzip() is None
+        for name in ("LICENSE", "NOTICE.md", "licenses/eigen/COPYING.MPL2",
+                     "licenses/eigen/COPYING.BSD", "licenses/pybind11/LICENSE"):
+            entry, = (s for s in z.namelist() if s.endswith(".dist-info/licenses/" + name))
+            assert z.read(entry) == (ROOT / "packages" / f"ts_{model}" / name).read_bytes()
+        entry, = (s for s in z.namelist() if s.endswith((".so", ".pyd")))
+        binary = z.extract(entry, WORK / "inspect")
+    if sys.platform == "win32":
+        vswhere = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
+        tools = subprocess.check_output([vswhere, "-latest", "-products", "*", "-find",
+                                         r"VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe"],
+                                        text=True).splitlines()
+        run(tools[0], "/DEPENDENTS", binary)
+    elif sys.platform == "darwin":
+        run("otool", "-L", binary)
+    else:
+        result = subprocess.check_output(["ldd", binary], text=True)
+        print(result)
+        assert "not found" not in result
+
+
+def build():
+    print(sys.version, platform.platform(), platform.machine(), flush=True)
+    expected = "arm64" if os.environ["TARGET_OS"] == "macos-15" else "x86_64"
+    assert platform.machine().lower().replace("amd64", "x86_64") == expected
+    WORK.mkdir()
+    eigen()
+    for project in (*BASE, "ts_ets", "ts_arima", None):
+        source = ROOT / "packages" / project if project else ROOT
+        run(sys.executable, "-m", "build", "--outdir", DIST, source)
+    wheels = sorted(DIST.glob("*.whl"))
+    assert len(wheels) == len(list(DIST.glob("*.tar.gz"))) == 7
+    for wheel in wheels:
+        print(wheel.name, hashlib.sha256(wheel.read_bytes()).hexdigest())
+    for model in NATIVE:
+        audit(model)
+
+
+def test(extras):
+    name = "-".join(extras) or "base"
+    directory = WORK / name
+    venv.create(directory, with_pip=True)
+    python = directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    wheels = [w for w in sorted(DIST.glob("*.whl"))
+              if not any(w.name.startswith(f"batchforecast_{m}-") for m in set(NATIVE) - set(extras))]
+    assert len(wheels) == 5 + len(extras)
+    pip = [python, "-I", "-m", "pip"]
+    run(*pip, "install", "--only-binary=:all:", *wheels, "pytest==9.2.0")
+    run(*pip, "check")
+    run(python, "-I", "-c", """
+import importlib.util, pathlib, sys, batchforecast
+assert pathlib.Path(batchforecast.__file__).is_relative_to(sys.prefix)
+for model in ('ets', 'arima'):
+    assert bool(importlib.util.find_spec('batchforecast_' + model)) == (model in sys.argv[1:])
+""", *extras)
+    tests = ["tests", *(f"packages/{m}/tests" for m in BASE),
+             *(f"packages/ts_{m}/tests" for m in extras)]
+    run(python, "-IB", "-m", "pytest", "-q", "-rs", "--import-mode=importlib",
+        "-p", "no:cacheprovider", "-o", "pythonpath=", *tests)
+    if len(extras) in (0, 2):
+        for script in ("examples/first.py", "examples/updates.py"):
+            run(python, "-I", script)
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "build":
+        build()
+    elif sys.argv[1] == "test":
+        failed = []
+        for group in (NATIVE, (), ("ets",), ("arima",)):
+            print("::group::Test", group or "base", flush=True)
+            try:
+                test(group)
+            except subprocess.CalledProcessError:
+                failed.append(group or "base")
+            finally:
+                print("::endgroup::", flush=True)
+        if failed:
+            sys.exit(f"Failed environments: {failed}")
+    else:
+        sys.exit("Expected build or test")

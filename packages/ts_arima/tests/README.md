@@ -13,5 +13,21 @@ Requires only `batchforecast-arima`, its declared runtime dependencies, and `pyt
   print(p.predicted_mean, p.se_mean)
   ```
 
-  The point forecasts and standard errors are stored to 10 decimal places, and the 1% and 99% bounds are derived analytically from two-sided normal quantiles. This verifies filtering and forecasting rather than independently proving search optimality. Environment: Linux x86_64, Python 3.13, single-threaded, NumPy 2.5.5, SciPy 1.18.1, statsmodels 0.15.0, pandas 3.1.2, coreforecast 0.0.20. The stored reference matches local output to display precision; absolute tolerance `1e-6` accommodates rounding and optimizer tail differences without permitting an order switch. Cross-platform stability is untested.
+  The point forecasts and standard errors are stored to 10 decimal places, and the 1% and 99% bounds are derived analytically from two-sided normal quantiles. This verifies filtering and forecasting rather than independently proving search optimality. Environment: Linux x86_64, Python 3.13, single-threaded, NumPy 2.5.5, SciPy 1.18.1, statsmodels 0.15.0, pandas 3.1.2, coreforecast 0.0.20. The stored reference matches local output to display precision; absolute tolerance `1e-6` accommodates rounding and optimizer tail differences without permitting an order switch. The first fixture was reproduced with glibc 2.43. Other systems may differ.
 - The extreme-value case genuinely fails to find a usable model locally (inner cause `ValueError`); only the expected overflow warning is locally suppressed, and the test requires a raised `RuntimeError` with no fallback point forecast. Exhaustive search failure causes, non-finite bound rejection, and higher-order seasonal models are not covered.
+
+
+## Second non-seasonal reference (glibc 2.36)
+
+The same input and pinned StatsForecast Python sources, with the Linux x86_64
+CPython 3.13 extension from the StatsForecast 2.1.1 wheel, gave different
+optimizer tails under Debian 12 runtime libraries (glibc 2.36, libstdc++.so.6.0.30).
+The same extension and Python sources reproduced the first fit under glibc 2.43.
+Do not substitute the wheel's Python files for the pinned sources.
+
+The model order and terms are unchanged. AICc is 469.07033540136234.
+For the second independent filter use the code above with
+`params = [0.6101514018826145, 0.19610263285689905, -0.9806296394319781, 1.0750945323330818]`.
+The test selects the closer complete reference by maximum point difference
+and checks every point and bound against that one fit at the original 1e-6
+absolute tolerance. Mixing steps or interval widths across fixtures is invalid.

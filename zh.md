@@ -6,7 +6,15 @@
 
 ## 安装
 
-0.5.0rc1 尚未上架 PyPI。请在 CPython 3.12–3.14 的新虚拟环境中，从源码根目录安装。包含表格接口、六个基础模型及四个独立模块，无需自行编译扩展。
+0.5.0rc1 尚未上架 PyPI。请用标准 CPython 3.12–3.14 的新虚拟环境，不要混装同版本号的不同构建。以下两种方式选一种。
+
+**已有匹配的预编译包？** 在含有 `wheels/` 的安装包目录执行以下命令（Bash）。该目录应只含当前平台和 Python 版本的七个项目 wheel。一次装齐基础版和两个可选模型，无需编译器或 Eigen。第三方依赖仍需从索引或本地缓存获取；缺少兼容 wheel 会停止安装。
+
+```bash
+python -m pip install --only-binary=:all: wheels/*.whl
+```
+
+**只有源码？** 在源码根目录安装基础版，包含表格接口、六个基础模型及四个独立模块，无需编译扩展。
 
 ```bash
 python -m pip install ./packages/series_plan ./packages/ts_baselines ./packages/ts_calibration ./packages/ts_eval .
@@ -44,10 +52,16 @@ from batchforecast import Forecaster, Naive, SeasonalNaive, WindowAverage
 from batchforecast.datasets import sales
 
 fc = Forecaster(models=[Naive(), SeasonalNaive(7), WindowAverage(14)], freq="D")
-print(fc.select_forecast(sales, h=7).summary)
+daily = fc.select_forecast(sales, h=7)
+weekly = daily.reselect(score_unit="window_total")
+print(daily.summary, weekly.summary, sep="\n")
 ```
 
-每店一行，列出选中的模型与未来 7 天的合计。默认回测四个不重叠的 7 天，按逐日误差选模。要按整周总量误差选，加 `score_unit="window_total"`。
+两张表都按店列出选中的模型及未来 7 天的预测合计。默认回测四个不重叠的 7 天。`daily` 比较逐日误差，`weekly` 比较每周合计的误差，复用同一批预测，不重新拟合。
+
+**换成自己的数据**：把 `sales` 换成 `fc.read_csv("history.csv")`。CSV 只需 `unique_id,ds,y` 三列（编号、日期、观测值），编号 `001` 和 `NA` 原样保留。
+
+[操作指南](GUIDE.md) · [接口速查](docs/api.md)：重复提交全量数据用 `session.update(df).cache_report` 查看复用情况；选模时传 `include_diagnostics=True`，从 `.diagnostics` 读取自动模型结构和 AICc；校准区间用 `.calibration_meta.shared_rank_groups` 查看哪些名义水平取了相同的上下界秩。
 
 ## 为什么选择 BatchForecast？
 
@@ -253,7 +267,8 @@ print(session.update(df).summary)
 
 revised = df.copy()
 revised.loc[(revised.unique_id == "B") & (revised.ds == "2026-02-16"), "y"] = 4
-print(session.update(revised).summary)
+updated = session.update(revised)
+print(updated.summary, updated.cache_report)
 ```
 
 B 未来两周的预测合计从 **4 变为 8**，A 复用上次结果，仍为 **10**。

@@ -67,6 +67,7 @@ class SelectForecastResult:
 @dataclass(frozen=True, kw_only=True)
 class _Summarized(SelectForecastResult):
     summary: pd.DataFrame
+    diagnostics: pd.DataFrame | None = None
 
 
 class _InvalidOption(ValueError):
@@ -92,6 +93,12 @@ def _validate_metric(metric: str) -> str:
     if not isinstance(metric, str) or metric not in ("mae", "mse"):
         raise _InvalidOption("metric", "metric must be 'mae' or 'mse'")
     return "mse" if metric == "mse" else "mae"
+
+
+def _validate_include_diagnostics(value: object) -> bool:
+    if not isinstance(value, bool):
+        raise _InvalidOption("include_diagnostics", "include_diagnostics must be a bool")
+    return value
 
 
 def _validate_levels(levels: Sequence[int] | None) -> tuple[int, ...] | None:
@@ -247,6 +254,8 @@ def _iter_origin(
     horizon: int,
     levels: tuple[int, ...] | None,
     calibration_windows: int | None,
+    *,
+    diagnostics: list[tuple[str, str, float]] | None = None,
 ) -> Iterator[tuple[str, np.ndarray, _Bounds | None, _Bounds | None]]:
     """Finish one candidate at a time using only the history visible at this origin."""
     cutoff = _time_at(visible_times, -1)
@@ -254,12 +263,20 @@ def _iter_origin(
     native_levels = levels if inner is None else None
     stage = "native" if native_levels is not None else "point"
     for candidate in model_items:
+        diag: tuple[str, float] | None = None
         with _computation(entity_id, candidate.name, cutoff, stage):
-            preds, lo, hi = candidate.predict(visible_y, horizon, levels=native_levels)
+            if diagnostics is None:
+                preds, lo, hi = candidate.predict(visible_y, horizon, levels=native_levels)
+            else:
+                preds, lo, hi, diag = candidate.predict_with_diagnostic(
+                    visible_y, horizon, levels=native_levels
+                )
             _check_finite(preds)
             if native_levels is not None:
                 assert lo is not None and hi is not None
                 _check_bounds(lo, hi, native_levels)
+        if diagnostics is not None and diag is not None:
+            diagnostics.append((candidate.name, diag[0], diag[1]))
         if inner is not None:
             assert levels is not None
             lo, hi = _compute_calibrated_intervals(
@@ -352,6 +369,19 @@ _Columns = dict[str, list[Any] | np.ndarray]
 
 def _optional_frame(columns: _Columns | None) -> pd.DataFrame | None:
     return None if columns is None else pd.DataFrame(columns)
+
+
+def _diagnostics_frame(columns: _Columns | None, *, uid_dtype: Any) -> pd.DataFrame | None:
+    if columns is None:
+        return None
+    if len(columns["unique_id"]) == 0:
+        return pd.DataFrame({
+            "unique_id": pd.Series([], dtype=uid_dtype),
+            "model": pd.Series([], dtype="str"),
+            "structure": pd.Series([], dtype="str"),
+            "aicc": pd.Series([], dtype="float64"),
+        })
+    return pd.DataFrame(columns)
 
 
 class _IntervalCollector:
@@ -521,9 +551,14 @@ def _run_future(
     levels: tuple[int, ...] | None = None,
     calibration_windows: int | None = None,
     winners: dict[str | int, str] | None = None,
-) -> tuple[_Columns, _Columns | None, _Columns | None]:
+    include_diagnostics: bool = False,
+) -> tuple[_Columns, _Columns | None, _Columns | None, _Columns | None]:
     model_names = tuple(candidate.name for candidate in model_items)
     summary = None if winners is None else dict(unique_id=[], model=[], total=[])
+    diag_entities: list[Any] = []
+    diag_models: list[str] = []
+    diag_structures: list[str] = []
+    diag_aicc: list[float] = []
     entity_chunks: list[Any] = []
     ds_chunks: list[np.ndarray] = []
     pred_chunks: dict[str, list[np.ndarray]] = {name: [] for name in model_names}
@@ -534,8 +569,10 @@ def _run_future(
         ds_chunks.append(future.future_times)
         win_lower: dict[str, _Bounds] = {}
         win_upper: dict[str, _Bounds] = {}
+        entity_diags: list[tuple[str, str, float]] | None = [] if include_diagnostics else None
         for name, preds, lo, hi in _iter_origin(
-            series.entity_id, series.times, series.values, model_items, horizon, levels, calibration_windows
+            series.entity_id, series.times, series.values, model_items, horizon, levels,
+            calibration_windows, diagnostics=entity_diags,
         ):
             pred_chunks[name].append(preds)
             # Finish the winner total before isolation can cache this entity.
@@ -550,6 +587,12 @@ def _run_future(
                 assert lo is not None and hi is not None
                 win_lower[name] = lo
                 win_upper[name] = hi
+        if entity_diags:
+            for model_name, structure, aicc in entity_diags:
+                diag_entities.append(series.entity_id)
+                diag_models.append(model_name)
+                diag_structures.append(structure)
+                diag_aicc.append(aicc)
         if collector is not None:
             collector.append_window(
                 series.entity_id,
@@ -566,7 +609,16 @@ def _run_future(
     for name in model_names:
         out_data[name] = np.concatenate(pred_chunks[name]).astype(np.float64, copy=False)
 
-    return out_data, collector.columns() if collector is not None else None, summary
+    diagnostics: _Columns | None = None
+    if include_diagnostics:
+        diagnostics = {
+            "unique_id": diag_entities,
+            "model": diag_models,
+            "structure": diag_structures,
+            "aicc": np.asarray(diag_aicc, dtype=np.float64),
+        }
+
+    return out_data, collector.columns() if collector is not None else None, summary, diagnostics
 
 
 def _total(values, horizon, uid, model, cutoff, stage):
@@ -578,6 +630,34 @@ def _total(values, horizon, uid, model, cutoff, stage):
         if not np.isfinite(total):
             raise FloatingPointError("non-finite total")
         return total
+
+
+def _evaluate_entity(
+    entity_id: Any,
+    sample_keys: list[Any],
+    actuals: list[float],
+    cand_pairs: dict[str, list[tuple[Any, float]]],
+    *,
+    model_names: tuple[str, ...],
+    metric: str,
+    window_total: bool,
+) -> batchforecast_eval.SelectionResult:
+    try:
+        return batchforecast_eval.evaluate_and_select(
+            sample_keys, actuals, cand_pairs, model_order=model_names, metric=metric
+        )
+    except (batchforecast_eval.NonFiniteAbsoluteError, batchforecast_eval.NonFiniteSquaredError) as exc:
+        stage = ("score_squared_error" if isinstance(exc, batchforecast_eval.NonFiniteSquaredError)
+                 else "score_absolute_error")
+        cutoff, target = (exc.sample_key, None) if window_total else exc.sample_key
+        raise _ComputationFailed(
+            entity_id, exc.model, stage,
+            cutoff=int(cutoff) if isinstance(cutoff, np.integer) else cutoff,
+            target=int(target) if isinstance(target, np.integer) else target,
+        ) from exc
+    except (batchforecast_eval.MAEOverflow, batchforecast_eval.NonFiniteMAE,
+            batchforecast_eval.MSEOverflow, batchforecast_eval.NonFiniteMSE) as exc:
+        raise _ComputationFailed(entity_id, exc.model, f"score_{metric}") from exc
 
 
 def _run_backtest(
@@ -661,22 +741,10 @@ def _run_backtest(
                     win_upper,
                 )
 
-        try:
-            selection = batchforecast_eval.evaluate_and_select(
-                sample_keys, actuals, cand_pairs, model_order=model_names, metric=metric
-            )
-        except (batchforecast_eval.NonFiniteAbsoluteError, batchforecast_eval.NonFiniteSquaredError) as exc:
-            stage = ("score_squared_error" if isinstance(exc, batchforecast_eval.NonFiniteSquaredError)
-                     else "score_absolute_error")
-            cutoff, target = (exc.sample_key, None) if window_total else exc.sample_key
-            raise _ComputationFailed(
-                series.entity_id, exc.model, stage,
-                cutoff=int(cutoff) if isinstance(cutoff, np.integer) else cutoff,
-                target=int(target) if isinstance(target, np.integer) else target,
-            ) from exc
-        except (batchforecast_eval.MAEOverflow, batchforecast_eval.NonFiniteMAE,
-                batchforecast_eval.MSEOverflow, batchforecast_eval.NonFiniteMSE) as exc:
-            raise _ComputationFailed(series.entity_id, exc.model, f"score_{metric}") from exc
+        selection = _evaluate_entity(
+            series.entity_id, sample_keys, actuals, cand_pairs,
+            model_names=model_names, metric=metric, window_total=window_total,
+        )
         for item in selection.scores:
             score_entities.append(series.entity_id)
             score_models.append(item.model)
@@ -712,6 +780,7 @@ class _SelectionColumns:
     history_intervals: _Columns | None
     future_intervals: _Columns | None
     summary: _Columns | None = None
+    diagnostics: _Columns | None = None
 
 
 def _build_selected(future: _Columns, winners: dict[str | int, str]) -> pd.DataFrame:
@@ -759,8 +828,19 @@ def _selection_result(data: _SelectionColumns) -> SelectForecastResult:
         selected_intervals=_build_selected_intervals(intervals, winners) if intervals is not None else None,
     )
     if data.summary is not None:
-        return _Summarized(**tables, summary=pd.DataFrame(data.summary))
+        uid_dtype = tables["scores"]["unique_id"].dtype
+        diagnostics = _diagnostics_frame(data.diagnostics, uid_dtype=uid_dtype)
+        return _Summarized(**tables, summary=pd.DataFrame(data.summary), diagnostics=diagnostics)
     return SelectForecastResult(**tables)
+
+
+def _calibration_spec(
+    calibration_windows: int | None,
+    levels: tuple[int, ...] | None,
+) -> tuple[int, tuple[int, ...]] | None:
+    if calibration_windows is None or levels is None:
+        return None
+    return (calibration_windows, levels)
 
 
 def forecast(
@@ -773,12 +853,32 @@ def forecast(
     calibration_windows: int | None = None,
 ) -> pd.DataFrame | ForecastResult:
     """Produce future point forecasts (and optional native or calibrated intervals) for every entity."""
+    future_df, future_intervals, _, _ = _forecast(
+        df, models=models, freq=freq, h=h, levels=levels,
+        calibration_windows=calibration_windows, include_diagnostics=False,
+    )
+    if levels is None:
+        return future_df
+    return ForecastResult(future=future_df, future_intervals=future_intervals)
+
+
+def _forecast(
+    df: pd.DataFrame,
+    *,
+    models: Mapping[str, Any],
+    freq: int | str,
+    h: int,
+    levels: Sequence[int] | None = None,
+    calibration_windows: int | None = None,
+    include_diagnostics: bool = False,
+) -> tuple[pd.DataFrame, pd.DataFrame | None, pd.DataFrame | None, tuple[int, tuple[int, ...]] | None]:
     model_items = _validate_models(models)
     horizon = _validate_positive_int(h, "h")
     sorted_levels = _validate_levels(levels)
     cal_windows = _validate_calibration_windows(calibration_windows, sorted_levels)
     _validate_native_support(model_items, sorted_levels, cal_windows)
     norm_freq = validate_freq(freq)
+    include_diag = _validate_include_diagnostics(include_diagnostics)
     prepared = _prepare_input(df, freq=norm_freq)
     horizons = plan_future(prepared, freq=norm_freq, h=horizon)
     _check_history(
@@ -788,18 +888,18 @@ def forecast(
         calibration_windows=cal_windows,
     )
     _check_non_negative(prepared, model_items)
-    future, future_intervals, _ = _run_future(
+    future, future_intervals, _, diagnostics = _run_future(
         prepared,
         horizons,
         model_items,
         horizon=horizon,
         levels=sorted_levels,
         calibration_windows=cal_windows,
+        include_diagnostics=include_diag,
     )
     future_df = pd.DataFrame(future)
-    if sorted_levels is None:
-        return future_df
-    return ForecastResult(future=future_df, future_intervals=_optional_frame(future_intervals))
+    diag_df = _diagnostics_frame(diagnostics, uid_dtype=future_df["unique_id"].dtype)
+    return future_df, _optional_frame(future_intervals), diag_df, _calibration_spec(cal_windows, sorted_levels)
 
 
 def backtest(
@@ -821,6 +921,18 @@ def backtest(
 
 def _backtest(df, *, models, freq, h, n_windows, step_size, levels, calibration_windows,
               metric, score_unit="point") -> BacktestResult:
+    result, _ = _backtest_with_spec(
+        df, models=models, freq=freq, h=h, n_windows=n_windows, step_size=step_size,
+        levels=levels, calibration_windows=calibration_windows, metric=metric,
+        score_unit=score_unit,
+    )
+    return result
+
+
+def _backtest_with_spec(
+    df, *, models, freq, h, n_windows, step_size, levels, calibration_windows,
+    metric, score_unit="point",
+) -> tuple[BacktestResult, tuple[int, tuple[int, ...]] | None]:
     model_items = _validate_models(models)
     horizon = _validate_positive_int(h, "h")
     metric = _validate_metric(metric)
@@ -850,7 +962,10 @@ def _backtest(df, *, models, freq, h, n_windows, step_size, levels, calibration_
         levels=sorted_levels,
         calibration_windows=cal_windows,
     )
-    return BacktestResult(pd.DataFrame(history), pd.DataFrame(scores), _optional_frame(intervals))
+    return (
+        BacktestResult(pd.DataFrame(history), pd.DataFrame(scores), _optional_frame(intervals)),
+        _calibration_spec(cal_windows, sorted_levels),
+    )
 
 
 class _CutoffMismatch(ValueError):
@@ -918,6 +1033,7 @@ class _SelectionOptions:
     expected_cutoff: int | pd.Timestamp | None
     expected_ids: frozenset[str | int] | None
     score_unit: str | None  # None: legacy point scoring without a future total
+    include_diagnostics: bool = False
 
 
 def _validate_expected_ids(values) -> frozenset[str | int] | None:
@@ -955,6 +1071,7 @@ def _selection_options(
     expected_cutoff: int | pd.Timestamp | None,
     expected_ids=None,
     score_unit=None,
+    include_diagnostics: bool = False,
 ) -> _SelectionOptions:
     model_items = _validate_models(models)
     horizon = _validate_positive_int(h, "h")
@@ -976,6 +1093,7 @@ def _selection_options(
         cal_windows=cal_windows,
         expected_cutoff=_validate_expected_cutoff(expected_cutoff, norm_freq),
         expected_ids=_validate_expected_ids(expected_ids),
+        include_diagnostics=_validate_include_diagnostics(include_diagnostics),
     )
 
 
@@ -1040,7 +1158,7 @@ def _select_prepared(
         levels=options.levels,
         calibration_windows=options.cal_windows,
     )
-    future, future_intervals, summary = _run_future(
+    future, future_intervals, summary, diagnostics = _run_future(
         prepared,
         horizons,
         options.model_items,
@@ -1048,5 +1166,8 @@ def _select_prepared(
         levels=options.levels,
         calibration_windows=options.cal_windows,
         winners=_winners(scores) if options.score_unit is not None else None,
+        include_diagnostics=options.include_diagnostics,
     )
-    return _SelectionColumns(history, scores, future, history_intervals, future_intervals, summary)
+    return _SelectionColumns(
+        history, scores, future, history_intervals, future_intervals, summary, diagnostics
+    )

@@ -12,7 +12,7 @@ from typing import Any
 
 import pandas as pd
 
-from ._batch import SelectForecastBatchResult, _run_batch
+from ._batch import SelectForecastBatchResult, _run_batch_report
 from .api import _selection_options
 
 
@@ -119,13 +119,17 @@ class SelectForecastSession:
 
     def update(self, df: pd.DataFrame) -> SelectForecastBatchResult:
         """Replace the last snapshot on success, including when every entity failed."""
+        return self._update_view(df, lambda batch, _: batch)
+
+    def _update_view(self, df: pd.DataFrame, build):
         if os.getpid() != self._pid:
             raise RuntimeError("create a new session in this process")
         bindings, previous = self._state
         _check(bindings, _implementation(self._packages))
-        batch, current = _run_batch(df, self._options, previous)
+        batch, current, report = _run_batch_report(df, self._options, previous)
         result = _detach(batch)
         after = _implementation(self._packages)
         _check(bindings, after)
+        built = build(result, report)
         self._state = (after, current)
-        return result
+        return built

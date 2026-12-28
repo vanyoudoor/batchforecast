@@ -63,10 +63,10 @@ res = select_forecast(df, models=models, freq=1, h=2, n_windows=2, step_size=1, 
 | Method | Signature (all arguments keyword-only except `df` / `path`) | Return type |
 |---|---|---|
 | `read_csv` | `read_csv(path)` | `pd.DataFrame` (standard three columns) |
-| `forecast` | `forecast(df, *, h, levels=None, calibration_windows=None)` | `Prediction` |
+| `forecast` | `forecast(df, *, h, levels=None, calibration_windows=None, include_diagnostics=False)` | `Prediction` |
 | `backtest` | `backtest(df, *, h, n_windows=<default>, step_size=<default>, metric="mae", levels=None, calibration_windows=None, score_unit="point")` | `Evaluation` |
-| `select_forecast` | `select_forecast(df, *, h, n_windows=<default>, step_size=<default>, backtest_h=None, metric="mae", levels=None, calibration_windows=None, expected_cutoff=None, errors="raise", expected_ids=None, score_unit="point")` | `Selection` |
-| `session` | `session(*, h, n_windows=<default>, step_size=<default>, backtest_h=None, metric="mae", levels=None, calibration_windows=None, expected_cutoff=None, expected_ids=None, score_unit="point")` | Fixed isolated session (`update(df) -> Selection`) |
+| `select_forecast` | `select_forecast(df, *, h, n_windows=<default>, step_size=<default>, backtest_h=None, metric="mae", levels=None, calibration_windows=None, expected_cutoff=None, errors="raise", expected_ids=None, score_unit="point", include_diagnostics=False)` | `Selection` |
+| `session` | `session(*, h, n_windows=<default>, step_size=<default>, backtest_h=None, metric="mae", levels=None, calibration_windows=None, expected_cutoff=None, expected_ids=None, score_unit="point", include_diagnostics=False)` | Fixed isolated session (`update(df) -> Selection`) |
 
 Default rules for `n_windows` and `step_size` (for `Forecaster.backtest`, `select_forecast`, and `session`):
 - **Both omitted**: Defaults to `n_windows=4` and `step_size=backtest_h` (`backtest_h` defaults to `h`)—non-overlapping windows scored by per-point `MAE`.
@@ -103,9 +103,9 @@ with friendly_errors():
 
 | Type | Primary fields |
 |---|---|
-| `Prediction` | `mode` (`"single"` for one model, `"candidates"` for multiple), `points`, `intervals`, `future`, `future_intervals`, `status` (`"ok"`), `failures` (`()`). For single-model runs, `points` has columns `unique_id, ds, model, y_hat` and `intervals` matches `future_intervals`; for multi-model runs, both `points` and `intervals` are `None` |
-| `Evaluation` | `status`, `failures`, `history`, `history_intervals`, `scores`, `metric`, `score_unit`, `backtest_h`, `n_windows`, `step_size`, and read-only property `overlap` (`n_windows > 1 and step_size < backtest_h`) |
-| `Selection` | Inherits all fields of `Evaluation`, plus `mode="selected"`, `points` (same as `selected`), `intervals` (same as `selected_intervals`), `future`, `future_intervals`, and `summary` (`unique_id, model, total`, one row per succeeded entity sorted by ID ascending, where `total` is the `float64` sum of the selected future `h` points; excludes total intervals) |
+| `Prediction` | `mode` (`"single"` for one model, `"candidates"` for multiple), `points`, `intervals`, `future`, `future_intervals`, `status` (`"ok"`), `failures` (`()`), `diagnostics` (`None` unless `include_diagnostics=True`), and read-only property `calibration_meta` (`CalibrationMeta` when `calibration_windows` is set, `None` otherwise). For single-model runs, `points` has columns `unique_id, ds, model, y_hat` and `intervals` matches `future_intervals`; for multi-model runs, both `points` and `intervals` are `None` |
+| `Evaluation` | `status`, `failures`, `history`, `history_intervals`, `scores`, `metric`, `score_unit`, `backtest_h`, `n_windows`, `step_size`, read-only property `overlap` (`n_windows > 1 and step_size < backtest_h`), and read-only property `calibration_meta` (`CalibrationMeta` when `calibration_windows` is set, `None` otherwise) |
+| `Selection` | Inherits all fields and properties of `Evaluation` (including `overlap` and `calibration_meta`), plus `mode="selected"`, `points` (same as `selected`), `intervals` (same as `selected_intervals`), `future`, `future_intervals`, `summary` (`unique_id, model, total`, one row per succeeded entity sorted by ID ascending, where `total` is the `float64` sum of the selected future `h` points; excludes total intervals), `diagnostics` (`None` unless `include_diagnostics=True`), `.reselect(*, score_unit=..., metric=...)`, and read-only property `cache_report` (`CacheReport` for session updates, `None` otherwise) |
 
 - `status`: `"ok"` on full success (`failures == ()`). Only explicit isolation (`errors="isolate"`) or `session` may return `"partial"` or `"failed"` (`failures` is a tuple of `EntityFailure` sorted by entity ID ascending). When all entities fail, every requested table keeps its column names and dtypes with zero rows. Unrequested interval tables are always `None`.
 - Treat returned tables as read-only; mutating outputs does not affect subsequent calls.
@@ -127,6 +127,44 @@ Supported only by `Forecaster.backtest`, `select_forecast`, and `session`:
 - `"window_total"`: For each window, forecasts from the origin prefix, sums each model's forecasts and the actuals separately, and scores by `cutoff`, with sample count `n = n_windows`. For selection, `backtest_h` must equal `h` (the default); otherwise `invalid_option` (`parameter="backtest_h"`) is raised.
 - Overlapping windows are not deduplicated and are never auto-aligned to calendar weeks. Both units keep raw per-point history and intervals; scoring does not change interval calibration.
 - All totals sum `float64` values in chronological order with `math.fsum` (reducing cancellation error, though exact real arithmetic is not guaranteed); forecast and actual totals are rounded separately before differencing. Intermediate overflow is also rejected (for example, `[1e308, 1e308, -1e308]`). Only the winning model's future total is computed, checked before isolation commits.
+
+### `Selection.reselect(*, score_unit=..., metric=...)` (zero-refit re-selection)
+
+`Selection` objects returned by `Forecaster.select_forecast` and `Forecaster.session().update` expose `.reselect(*, score_unit=..., metric=...)` to switch scoring rules or metrics on the already-computed backtest and future forecasts without calling any forecast, fit, or calibration routine:
+
+```python
+daily = fc.select_forecast(df, h=7, n_windows=4, step_size=7)
+order = daily.reselect(score_unit="window_total")
+order_mse = order.reselect(metric="mse")
+```
+
+- **Parameters**: Both arguments are keyword-only and optional; omitting one keeps the current `score_unit` or `metric`. Explicit `None`, booleans, or invalid values raise `ForecastError(code="invalid_option", stage="options")`. Option validation order matches `Forecaster.select_forecast` (`score_unit`, then `metric`, then `window_total` requiring `backtest_h == h`).
+- **Alignment with cold run**: Uses the original candidate order for exact tie-breaking, identical `math.fsum` totals, sample counts (`n`), column names, dtypes, row ordering, and `points` / `intervals` / `summary` selection semantics. `history`, `history_intervals`, `future`, and `future_intervals` stay unchanged in content.
+- **Scope and failure semantics**: Preserves the original `status` (`"ok"`, `"partial"`, or `"failed"`) and `failures` without retrying previously failed entities. On `"failed"` (zero succeeded entities), options are still validated and empty tables keep matching column names and dtypes (with the requested metric column). If rescoring or the new winner's `future_total` fails (for example, overflow when switching `point -> window_total` or `mae -> mse`), `reselect` raises `ForecastError(code="computation_failed")` and never silently drops entities.
+- **Isolation and memory trade-off**: Holds one shared, read-only column snapshot (without retaining the input table, `Forecaster`, model instances, session state, or derived tables). Mutating public DataFrames or `failures` contexts on the original or returned `Selection` does not affect other results or subsequent `reselect()` calls, and chained calls reuse the same snapshot without accumulating copies. The trade-off is storing a detached read-only copy of `history`, `future`, and any requested `history_intervals` / `future_intervals` arrays on each `Forecaster.select_forecast` / `session().update` result. Calling `.reselect()` on a manually constructed `Selection` without backing state raises `RuntimeError`.
+- Legacy `SelectForecastResult` objects and standalone functions (`forecast`, `backtest`, `select_forecast`, `select_forecast_batch`, `SelectForecastSession`) are unchanged.
+
+### `include_diagnostics=False` (future-fit audit table)
+
+`Forecaster.forecast`, `Forecaster.select_forecast`, and `Forecaster.session` accept the keyword-only strict boolean `include_diagnostics=False`. Invalid values (including `None`, `0`, `1`, strings, or `np.bool_`) raise `ForecastError(code="invalid_option", stage="options")`.
+
+When `True`, `Prediction.diagnostics` or `Selection.diagnostics` is a `DataFrame` with columns `unique_id, model, structure, aicc`:
+
+- **Future fits only**: Captures only the final full-history future fit for each succeeded entity's `AutoETS` and `AutoARIMA` candidates—never backtest window fits or inner calibration fits, and never used to compare or select models across candidates.
+- **Zero extra fits**: Extracts diagnostics from the existing point, native-interval, or outer calibrated point call (for point mode, calling `fit_and_forecast` once directly instead of discarding diagnostics through `forecast_series`). No fitted result objects are retained.
+- **Ordering and schema**: Rows are ordered by `unique_id` ascending, then original candidate configuration order, using the configured alias in `model`. `structure` is stable English text: ETS formats `<model> components=<4-char components> m=<season_length>` (e.g. `ETS(A,A,A) components=AAAN m=4`), and ARIMA always includes full non-seasonal/seasonal orders, period, drift, and intercept (e.g. `ARIMA(0,0,0)(0,1,1)[4] drift=true intercept=false`). `aicc` is `float64` and preserves `NaN`, `+inf`, and `-inf` verbatim.
+- **Empty and isolated cases**: Baseline-only models or all-failed isolated batches return an empty 4-column DataFrame with matching dtypes (`unique_id` matches output ID dtype, `model`/`structure` are `str`, `aicc` is `float64`). Failed entities never leak rows into `diagnostics`.
+- **Sessions, reselection, and isolation**: `Forecaster.session` freezes `include_diagnostics`; cache hits reuse stored diagnostics with zero refits. `Selection.reselect()` preserves a fresh detached copy of `diagnostics` without refitting. Mutating returned `diagnostics` tables never affects cached session state or subsequent `reselect()` calls. Legacy functions, `SelectForecastResult`, and `Forecaster.backtest` are unchanged.
+
+### `.calibration_meta` (conformal rank-resolution metadata)
+
+`Prediction`, `Evaluation`, and `Selection` returned by `Forecaster.forecast`, `backtest`, `select_forecast`, and `session().update` expose a read-only `.calibration_meta` property (`None` when uncalibrated or using native intervals):
+
+- Returns an immutable `CalibrationMeta` with `calibration_windows` (`K`), `sample_count` (`2K`), `level_ranks` (tuple of frozen `LevelRank(level, lower_rank, upper_rank)` sorted by `level` ascending, 1-based), `shared_rank_groups` (tuple of ascending level tuples sharing the same `(lower_rank, upper_rank)` pair, ordered by smallest level ascending; `()` when distinct), and boolean property `has_shared_ranks`.
+- Computed solely from the already-normalized `calibration_windows` and sorted unique `levels` (without re-iterating caller inputs) using the exact integer rank formula documented by `batchforecast_calibration.calibrate_intervals`. Does not alter bounds, model call counts, tables, signatures, caching, or error semantics.
+- **Rank identity vs. bound equality**: Collision grouping compares exact `(lower_rank, upper_rank)` order-statistic pairs, never numeric bound values (a constant series with distinct ranks at `K=20` reports no shared ranks even if bounds coincide).
+- **Coverage boundary**: Nominal levels and rank metadata do not claim empirical coverage or guarantee maximum coverage.
+- **Sessions, reselection, failures, and `repr`**: Preserved across `Selection.reselect()` and session cache hits, and populated for configured `"partial"` / `"failed"` isolated batches. When `shared_rank_groups` is non-empty, `repr()` appends a short note pointing to `.calibration_meta` without emitting Python warnings. Legacy functions and result dataclasses are unchanged.
 
 ### `ForecastError`
 
@@ -255,7 +293,17 @@ Per-entity isolation is enabled only via explicit `select_forecast_batch` (same 
 `SelectForecastSession` accepts all keyword parameters of `select_forecast_batch` except `df`; `Forecaster.session` likewise freezes all options (including candidate order, `levels`, `expected_cutoff`, `expected_ids`, and `score_unit`). Each `session.update(df)` call must pass the full latest table and returns results matching a cold run with the same parameters (`SelectForecastBatchResult` or `Selection`).
 
 - **Reuse granularity**: Only entities with the same ID that succeeded in the previous batch are eligible. Comparison checks the normalized time dtype (including date unit), all timestamps, and `float64` observation bytes (row reordering and index changes still hit; `-0.0` and `+0.0` differ). A hit reuses all output columns for that entity without calling models; added, revised, appended, or time-shifted entities are recomputed as a whole (individual windows or fits are not reused).
-- **Atomic replacement and isolation**: Each update validates, groups, and merges the full table sorted by ID, copies outputs, and replaces the previous state in one step. Mutating input tables, option containers, returned tables, or failure contexts after a call does not affect future updates. Omitted or failed entities are evicted immediately (including all-failed updates). Global rejections and unexpected exceptions leave the previous state unchanged.
+- **Atomic replacement and isolation**: Each update validates, groups, and merges the full table sorted by ID, copies outputs, constructs the return view and `cache_report` (for `Forecaster.session`), and only then replaces the previous state in one step. Mutating input tables, option containers, returned tables, or failure contexts after a call does not affect future updates. Omitted or failed entities are evicted immediately (including all-failed updates). Global rejections (including `roster_mismatch`) and unexpected exceptions—including failures while building the returned `Selection` or `cache_report`—leave the previous state unchanged.
+- **`Selection.cache_report` (session updates only)**: `Forecaster.session().update(df)` attaches a read-only `CacheReport(reused, recomputed, evicted)` whose fields are immutable tuples sorted by entity ID ascending (retaining no reference to the session or result objects):
+  ```python
+  r1 = s.update(two)        # CacheReport(reused=(), recomputed=('A', 'B'), evicted=())
+  r2 = s.update(revised_b)  # CacheReport(reused=('A',), recomputed=('B',), evicted=())
+  r3 = s.update(bad_a)      # CacheReport(reused=('B',), recomputed=(), evicted=('A',))
+  ```
+  - `reused` and `recomputed` partition the current update's succeeded entities. A succeeded entity whose data changed appears in `recomputed`, not in `evicted`.
+  - `evicted` lists only entities that succeeded in the previous snapshot but did not succeed in this update (absent or failed). A previously failed entity that fails again or disappears is not listed in `evicted`.
+  - Current failures are reported in `Selection.failures`; a failed entity may still have attempted fitting before failing.
+  - Non-session results (`Forecaster.select_forecast`) have `cache_report is None`. Calling `Selection.reselect()` preserves the originating `cache_report` (it is not another session update). Legacy `SelectForecastSession` and standalone functions are unchanged.
 - **Usage restrictions**: Single-process, sequential, non-reentrant, and not copyable or serializable. The runtime environment and implementation must remain fixed—each update checks loaded module and function bindings before and after execution and raises `RuntimeError` if any binding is replaced or disappears.
 - This check does not monitor files on disk, third-party library internals, global data, closure state, or numeric environment settings. Create a new session whenever configuration changes (including advancing `expected_cutoff` or changing `score_unit`); restart the process and create a new session after upgrading dependencies or implementations. Deployment and rollback remain the caller's responsibility.
 

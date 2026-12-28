@@ -147,7 +147,20 @@ _Snapshot = dict[str | int, _Success]
 def _run_batch(
     df: pd.DataFrame, options: _SelectionOptions, previous: _Snapshot | None = None,
 ) -> tuple[SelectForecastBatchResult, _Snapshot]:
+    result, current, _ = _run_batch_report(df, options, previous)
+    return result, current
+
+
+def _run_batch_report(
+    df: pd.DataFrame, options: _SelectionOptions, previous: _Snapshot | None = None,
+) -> tuple[
+    SelectForecastBatchResult,
+    _Snapshot,
+    tuple[tuple[str | int, ...], tuple[str | int, ...], tuple[str | int, ...]],
+]:
     current: _Snapshot = {}
+    reused: list[str | int] = []
+    recomputed: list[str | int] = []
     ids = _table_ids(df, options.expected_ids)
     ds, y = df["ds"], df["y"]
     # Run the same dtype checks without letting one bad value mask a schema error.
@@ -181,6 +194,9 @@ def _run_batch(
             entry = previous.get(uid)
             if entry is None or entry.data != data:
                 entry = _Success(data, _select_prepared(prepared, options, cutoff))
+                recomputed.append(uid)
+            else:
+                reused.append(uid)
             current[uid] = entry
             parts.append(entry.result)
         except InvalidDataError as exc:
@@ -209,4 +225,9 @@ def _run_batch(
             reason = _computation_reason(exc, ambient)
             failures.append(EntityFailure(uid, exc.context["stage"], exc.code, reason, exc.context))
 
-    return SelectForecastBatchResult(_combine(parts), tuple(failures)), current
+    if previous is None:
+        report = ((), (), ())
+    else:
+        evicted = tuple(sorted(uid for uid in previous if uid not in current))
+        report = (tuple(reused), tuple(recomputed), evicted)
+    return SelectForecastBatchResult(_combine(parts), tuple(failures)), current, report

@@ -10,6 +10,23 @@ import numpy as np
 import batchforecast_baselines
 
 
+def _ets_diagnostic(result: Any) -> tuple[str, float]:
+    structure = f"{result.model} components={result.components} m={int(result.season_length)}"
+    return structure, float(result.aicc)
+
+
+def _arima_diagnostic(result: Any) -> tuple[str, float]:
+    o = result.order
+    drift = "true" if result.has_drift else "false"
+    intercept = "true" if result.has_intercept else "false"
+    structure = (
+        f"ARIMA({int(o.p)},{int(o.d)},{int(o.q)})"
+        f"({int(o.P)},{int(o.D)},{int(o.Q)})[{int(o.m)}] "
+        f"drift={drift} intercept={intercept}"
+    )
+    return structure, float(result.aicc)
+
+
 @dataclass(frozen=True)
 class _Candidate:
     name: str
@@ -19,6 +36,7 @@ class _Candidate:
     native: Callable[..., Any]
     supports_native: bool = True
     non_negative: bool = False
+    diagnostic: Callable[[Any], tuple[str, float]] | None = None
 
     def predict(
         self, values: np.ndarray, h: int, *, levels: tuple[int, ...] | None
@@ -27,6 +45,24 @@ class _Candidate:
             return self.point(values, self.spec, h), None, None
         result = self.native(values, self.spec, h, levels=levels)
         return result.mean, result.lower, result.upper
+
+    def predict_with_diagnostic(
+        self, values: np.ndarray, h: int, *, levels: tuple[int, ...] | None
+    ) -> tuple[
+        np.ndarray,
+        Mapping[int, np.ndarray] | None,
+        Mapping[int, np.ndarray] | None,
+        tuple[str, float] | None,
+    ]:
+        if self.diagnostic is None:
+            mean, lo, hi = self.predict(values, h, levels=levels)
+            return mean, lo, hi, None
+        if levels is None:
+            result = self.native(values, self.spec, h)
+            mean = np.array(result.mean, dtype=np.float64, copy=True)
+            return mean, None, None, self.diagnostic(result)
+        result = self.native(values, self.spec, h, levels=levels)
+        return result.mean, result.lower, result.upper, self.diagnostic(result)
 
 
 def _load_batchforecast_arima():
@@ -76,12 +112,14 @@ def _resolve_candidate(name: str, spec: Any) -> _Candidate | None:
         arima = _load_batchforecast_arima()
         if arima is not None and isinstance(spec, arima.AutoARIMA):
             return _Candidate(
-                name, spec, arima.required_history(spec), arima.forecast_series, arima.fit_and_forecast
+                name, spec, arima.required_history(spec), arima.forecast_series, arima.fit_and_forecast,
+                diagnostic=_arima_diagnostic,
             )
     if package == "batchforecast_ets":
         ets = _load_batchforecast_ets()
         if ets is not None and isinstance(spec, ets.AutoETS):
             return _Candidate(
-                name, spec, ets.required_history(spec), ets.forecast_series, ets.fit_and_forecast
+                name, spec, ets.required_history(spec), ets.forecast_series, ets.fit_and_forecast,
+                diagnostic=_ets_diagnostic,
             )
     return None

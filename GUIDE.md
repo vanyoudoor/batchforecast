@@ -8,7 +8,7 @@ Follow the [installation instructions](README.md#installation) to install the ba
 
 ## Recommended Entry Point: `Forecaster`
 
-Use a single model configuration for forecasting, backtesting, and model selection. The seven Python snippets below run sequentially: place them in order into a single `plan.py` and run `python -I plan.py`. Check method signatures anytime with `help(Forecaster)`.
+Use a single model configuration for forecasting, backtesting, and model selection. The nine Python snippets in this section run sequentially: place them in order into a single `plan.py` and run `python -I plan.py`. Check method signatures anytime with `help(Forecaster)`.
 
 ### Forecast first, then add intervals
 
@@ -60,13 +60,13 @@ Regular calls retain only models and frequency, never the previous batch. Candid
 
 ### Daily staffing or window-total replenishment?
 
-For the exact same forecasts, the method closest at each individual period is not necessarily the most accurate on the horizon total. Changing `score_unit` selects by total accuracy directly—**no need to run per-point scoring first**.
+For the exact same forecasts, the method closest at each individual period is not necessarily the most accurate on the horizon total. To evaluate both views from one fit, call `.reselect(...)` on the returned `Selection`—or pass `score_unit="window_total"` directly when you only need totals:
 
 ```python
 x = pd.DataFrame(dict(unique_id="A", ds=[1,2,3,4,5], y=[0,6,4,3,3]))
 shop = Forecaster(models={"last": Naive(), "cycle": SeasonalNaive(3)}, freq=1)
 daily = shop.select_forecast(x, h=2, n_windows=1)
-order = shop.select_forecast(x, h=2, n_windows=1, score_unit="window_total")
+order = daily.reselect(score_unit="window_total")
 assert daily.scores.mae.tolist() == [1., 3.] and daily.scores.n.tolist() == [2, 2]
 assert order.scores.mae.tolist() == [2., 0.] and order.scores.n.tolist() == [1, 1]
 assert daily.summary.model.item() == "last" and daily.summary.total.item() == 6.
@@ -74,6 +74,8 @@ assert order.summary.model.item() == "cycle" and order.summary.total.item() == 7
 assert order.points.y_hat.tolist() == [4., 3.]
 print(order.summary)  # One row per store: unique_id, model, total
 ```
+
+`reselect(*, score_unit=..., metric=...)` works on `Selection` objects from both `Forecaster.select_forecast` and `Forecaster.session().update` without calling any forecast, fit, or calibration routine. Omitted arguments keep their current values (`"point"` / `"window_total"`, `"mae"` / `"mse"`); explicit `None` or invalid values raise `ForecastError`. `window_total` still requires `backtest_h == h`. Previously failed entities are preserved as-is without retrying, and rescoring or `future_total` overflows raise `ForecastError` instead of silently dropping entities. Each returned `Selection` is independent of the original and can be reselected again while sharing one read-only snapshot of the stored forecast tables (mutating public DataFrames on either result does not affect the other). See [docs/api.md](docs/api.md#selectionreselect-score_unit-metric-zero-refit-re-selection) for full boundaries and memory trade-offs.
 
 At the end of period 3, actuals are not yet visible: `last` predicts `[4, 4]` and `cycle` predicts `[0, 6]`. Against actuals `[3, 3]`, per-point MAE is `1` vs. `3`; against the total `6`, absolute total error is `2` vs. `0` because `cycle`'s under- and over-predictions cancel out. **`summary.total` is the sum of the future `h` points forecast from the full history**, not a backtest sum or score. Both scoring rules retain the winning path `points` and optional per-point `intervals`; there are no total intervals, and lower/upper bounds must not be summed separately.
 
@@ -141,6 +143,7 @@ def submit(session, frame):
 
 published = submit(s, two)
 assert published.status == "ok"
+assert published.cache_report.recomputed == ("A", "B") and published.cache_report.reused == ()
 try:
     submit(s, one)                     # Global rejection; cache is not updated
 except ForecastError as e:
@@ -149,20 +152,54 @@ else:
     raise AssertionError("Missing store")
 part = submit(s, bad)                  # A misses period 4; B succeeds
 assert part.status == "partial" and set(board) == {"B"}
+assert part.cache_report.reused == ("B",) and part.cache_report.evicted == ("A",)
 print(part.failures[0].entity_id, part.failures[0].code, part.failures[0].context)
 published = submit(s, two)             # Resubmit after fixing
 assert published.status == "ok"
+assert published.cache_report.reused == ("B",) and published.cache_report.recomputed == ("A",)
 revised = two.copy()
 revised.loc[11, "y"] = 10              # Revise store B period 6
 published = submit(s, revised)
 assert published.status == "ok"
+assert published.cache_report.reused == ("A",) and published.cache_report.recomputed == ("B",)
+assert published.cache_report.evicted == ()
 later = pd.concat([revised, revised.loc[[5, 11]].assign(ds=7, y=1)])
 next_session = fc.session(**plan, expected_ids=roster, expected_cutoff=7)
 published = submit(next_session, later)
 assert published.points.ds.min() == 8
 ```
 
-Failed entities are removed from both the returned success tables and the session cache; an all-failed update still commits. Inspect `failures` and fix source data. On global rejection, the session keeps its previous cache, **but nothing is delivered for that batch**. When `expected_ids=None`, an entity omitted from a non-empty full snapshot is treated as removed and does not trigger a missing-store error. Models, frequency, roster, cutoff, windows, metric, and interval settings are fixed; create a new session to change any of them. Sessions are single-process and sequential only—never copy, persist, or share across processes, and restart the process after upgrading implementations or dependencies.
+`Forecaster.session().update(df)` exposes a read-only `Selection.cache_report` with three sorted immutable tuples—`reused`, `recomputed`, and `evicted` (`None` on non-session results). `reused` and `recomputed` partition succeeded entities; `evicted` holds entities that succeeded in the previous snapshot but are now absent or failed (a recomputed winner stays in `recomputed`, never `evicted`). Current failures remain in `failures` and may still have attempted fitting before failing. Calling `.reselect()` keeps the source `cache_report` rather than recording a new update.
+
+Failed entities are removed from both the returned success tables and the session cache; an all-failed update still commits. Inspect `failures` and fix source data. On global rejection or an unexpected abort (including view or report construction failure), the session keeps its previous cache, **and nothing is delivered for that batch**. When `expected_ids=None`, an entity omitted from a non-empty full snapshot is treated as removed and does not trigger a missing-store error. Models, frequency, roster, cutoff, windows, metric, and interval settings are fixed; create a new session to change any of them. Sessions are single-process and sequential only—never copy, persist, or share across processes, and restart the process after upgrading implementations or dependencies.
+
+### Audit future fits with `include_diagnostics=True`
+
+`Forecaster.forecast`, `Forecaster.select_forecast`, and `Forecaster.session` accept `include_diagnostics=False` (strict `bool`) to audit the actual **future** fitted structure and in-sample `aicc` of `AutoETS` and `AutoARIMA` candidates without any extra fit:
+
+```python
+diag_sel = fc.select_forecast(two, **plan, include_diagnostics=True)
+assert list(diag_sel.diagnostics.columns) == ["unique_id", "model", "structure", "aicc"]
+assert diag_sel.diagnostics.empty  # baseline models only; AutoETS/AutoARIMA add rows
+```
+
+When disabled (default), `.diagnostics` is `None`. When enabled, only succeeded entities' `AutoETS`/`AutoARIMA` future fits are listed in entity and candidate order (`Naive` and other baselines return a zero-row table with the same columns and dtypes; all-failed isolated batches do the same). `structure` records ETS `components` and period (for example, `ETS(A,A,A) components=AAAN m=4`) or full ARIMA non-seasonal/seasonal orders, period, drift, and intercept (for example, `ARIMA(0,0,0)(0,1,1)[4] drift=true intercept=false`), and `aicc` preserves `NaN`/`inf` verbatim. Diagnostics are **not** backtest or calibration-inner fits and are never used to select models; cache hits in `session` reuse stored diagnostics with zero refits, `reselect()` preserves a detached copy, and mutating the returned DataFrame does not affect subsequent calls. See [docs/api.md](docs/api.md#include_diagnosticsfalse-future-fit-audit-table).
+
+### Check calibrated interval rank resolution with `.calibration_meta`
+
+With small `calibration_windows` (`K`), distinct nominal levels can map to the exact same pair of conformal order statistics. Every `Forecaster` result (`forecast`, `backtest`, `select_forecast`, and `session().update`) exposes a read-only `.calibration_meta` property (`None` for point-only or native intervals):
+
+```python
+cal_pred = Forecaster(models=[Naive()], freq=1).forecast(
+    two[two["unique_id"] == "A"], h=1, levels=[95, 80], calibration_windows=3
+)
+assert cal_pred.calibration_meta.shared_rank_groups == ((80, 95),)
+assert [(r.level, r.lower_rank, r.upper_rank) for r in cal_pred.calibration_meta.level_ranks] == [
+    (80, 1, 6), (95, 1, 6),
+]
+```
+
+With `K=3` (`2K=6`), both 80% and 95% pick `(1, 6)` and `repr()` prints a short note pointing to `.calibration_meta` (no Python warning is emitted); with `K=20`, they separate to `(4, 37)` and `(1, 40)`. Grouping compares exact 1-based rank pairs rather than numeric bound equality (constant series can share numeric bounds at distinct ranks). Nominal levels and rank metadata do **not** claim empirical coverage or guarantee maximum coverage. See [docs/api.md](docs/api.md#calibration_meta-conformal-rank-resolution-metadata).
 
 ### Migrating from legacy code (legacy functions still work as-is)
 
