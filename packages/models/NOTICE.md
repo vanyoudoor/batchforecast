@@ -1,6 +1,6 @@
 # Provenance, Licensing, and Modification Log
 
-This document records the upstream sources, build-time header dependencies, bundled license texts, and per-file modifications for `batchforecast-models` (`import batchforecast_models.{ets,arima,theta}`, `0.5.1`).
+This document records the upstream sources, build-time header dependencies, bundled license texts, and per-file modifications for `batchforecast-models` (`import batchforecast_models.{ets,arima,theta}`, `0.6.0`).
 
 > This notice identifies source archives, modifications, and third-party terms. For wheels, the unmodified Eigen source corresponding to the compiled headers is available at the archive URL below under MPL-2.0; see the included license texts.
 
@@ -72,7 +72,7 @@ This document records the upstream sources, build-time header dependencies, bund
 | `licenses/eigen/COPYING.BSD` | Eigen 3.4.1 `COPYING.BSD` | Copied verbatim |
 | `licenses/pybind11/LICENSE` | `pybind11==3.1.0` `LICENSE` | Copied verbatim |
 | `src/batchforecast_models/__init__.py` | New file | Lightweight package docstring and `__version__`; does not eagerly import any model subpackage |
-| `pyproject.toml`, `setup.py`, `MANIFEST.in` | New files (consolidated from `packages/ts_{ets,arima,theta}`) | PEP 517/621/639 packaging metadata (`batchforecast-models` `0.5.1`, `>=3.12,<3.15`, union of runtime dependencies), three isolated C++20 `Extension` targets under separate `cpp/<model>/` directories, explicit `EIGEN_INCLUDE_DIR` path/header check (version pinned by release process), `EIGEN_MPL2_ONLY`, portable C++20 flags with neutral path-prefix remapping (`-ffile-prefix-map` on GCC/Clang; `/experimental:deterministic` + `/pathmap:` on MSVC) |
+| `pyproject.toml`, `setup.py`, `MANIFEST.in` | New files (consolidated from `packages/ts_{ets,arima,theta}`) | PEP 517/621/639 packaging metadata (`batchforecast-models` `0.6.0`, `>=3.12,<3.15`, union of runtime dependencies), three isolated C++20 `Extension` targets under separate `cpp/<model>/` directories, explicit `EIGEN_INCLUDE_DIR` path/header check (version pinned by release process), `EIGEN_MPL2_ONLY`, portable C++20 flags with neutral path-prefix remapping (`-ffile-prefix-map` on GCC/Clang; `/experimental:deterministic` + `/pathmap:` on MSVC) |
 | `README.md`, `NOTICE.md` | Consolidated from `packages/ts_{ets,arima,theta}` | Unified English documentation, provenance, header audit notes, and modification log |
 
 ### ETS (`batchforecast_models.ets`)

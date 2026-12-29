@@ -4,7 +4,7 @@
 
 Forecast many time series from one table, or backtest candidate models to automatically pick the best one for each series.
 
-[v0.5.1](https://github.com/vanyoudoor/batchforecast/releases/tag/v0.5.1) · [PyPI](https://pypi.org/project/batchforecast/) · CPython 3.12–3.14 · [Apache-2.0](LICENSE) · [中文](zh.md)
+[v0.6.0](https://github.com/vanyoudoor/batchforecast/releases/tag/v0.6.0) · [PyPI](https://pypi.org/project/batchforecast/) · CPython 3.12–3.14 · [Apache-2.0](LICENSE) · [中文](zh.md)
 
 ## Quick start
 
@@ -38,39 +38,21 @@ Pick your own candidate models, switch between daily dispatch and weekly purchas
 
 ## Installation
 
-In a fresh standard CPython 3.12–3.14 virtual environment, note that installing from PyPI gives the **historical published `v0.5.1` release**, **not** this six-package development tree:
+Use a fresh standard CPython 3.12–3.14 environment. Choose one:
 
 ```bash
-# Historical published v0.5.1 release on PyPI (not the current development tree)
-python -m pip install batchforecast
+# Five pure-Python project packages
+python -m pip install "batchforecast==0.6.0"
+
+# Include AutoETS, AutoARIMA and AutoTheta (Linux x86-64, glibc 2.34+, GLIBCXX_3.4.29)
+python -m pip install --only-binary=:all: "batchforecast[models]==0.6.0"
 ```
 
-<details>
-<summary>Current development tree (unreleased local wheels: base five or full six)</summary>
-
-In the current six-package development tree (same internal version `0.5.1`, **not yet published to PyPI**), optional native models are consolidated into `batchforecast-models` (`batchforecast_models.{ets,arima,theta}`). Pass explicit local `.whl` file paths from a clean `./wheels` directory holding **one** target platform/CPython set (do **not** use `--find-links`, which does not prefer local files over same-version PyPI wheels). Third-party dependencies still resolve from your package index:
-
-```bash
-# Full install (POSIX shell expands the single model wheel; list the exact filename
-# manually on PowerShell, cmd, or when multiple Python wheels are present)
-python -m pip install --only-binary=:all: \
-  ./wheels/batchforecast-0.5.1-py3-none-any.whl \
-  ./wheels/batchforecast_series_plan-0.5.1-py3-none-any.whl \
-  ./wheels/batchforecast_baselines-0.5.1-py3-none-any.whl \
-  ./wheels/batchforecast_calibration-0.5.1-py3-none-any.whl \
-  ./wheels/batchforecast_eval-0.5.1-py3-none-any.whl \
-  ./wheels/batchforecast_models-0.5.1-*.whl
-```
-
-Omit the `batchforecast_models` wheel for the pure-Python five-package base install. Compatibility aliases `batchforecast[ets]`, `batchforecast[arima]`, and `batchforecast[theta]` each resolve to the full `batchforecast-models==0.5.1` package (see [verification commands and source builds](docs/install.md)).
-
-</details>
-
-Pure-Python base modules from the historical `v0.5.1` release can also be installed from PyPI (for example, `python -m pip install batchforecast-baselines`). For source builds of `batchforecast-models` (C++20 + `EIGEN_INCLUDE_DIR`) or the archived `v0.5.1` release bundle, see the [installation guide](docs/install.md). Read the [platform notes](docs/compatibility.md) before installing AutoARIMA on Intel Mac.
+The `ets`, `arima` and `theta` extras now install the same complete models package. See the [installation guide](docs/install.md) for upgrades, source builds and the wheel bundle, and [platform notes](docs/compatibility.md) before using AutoARIMA on Intel Mac.
 
 ## Why BatchForecast?
 
-BatchForecast is an independent project derived from [StatsForecast](https://github.com/Nixtla/statsforecast). Its five base packages are pure Python/NumPy/pandas with no StatsForecast dependency, while `AutoETS`, `AutoARIMA`, and `AutoTheta` live in the single optional package `batchforecast-models` (unreleased development tree).
+BatchForecast is an independent project derived from [StatsForecast](https://github.com/Nixtla/statsforecast). Its five base packages are pure Python/NumPy/pandas with no StatsForecast dependency, while `AutoETS`, `AutoARIMA`, and `AutoTheta` live in the single optional package `batchforecast-models`.
 
 Use the full table workflow from backtesting and per-series model selection to batch forecasting, or install only the standalone modules you need.
 

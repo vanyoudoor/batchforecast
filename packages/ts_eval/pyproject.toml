@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "batchforecast-eval"
-version = "0.5.1"
+version = "0.6.0"
 description = "Paired MAE/MSE evaluation and deterministic rule-based model selection."
 readme = "README.md"
 license = "Apache-2.0"

@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "batchforecast-series-plan"
-version = "0.5.1"
+version = "0.6.0"
 description = "Time-axis validation, future horizon grids, and expanding backtest window planning."
 readme = "README.md"
 license = "Apache-2.0"

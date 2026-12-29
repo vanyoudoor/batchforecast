@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "batchforecast"
-version = "0.5.1"
+version = "0.6.0"
 description = "Batch time-series forecasting, backtesting, and per-series model selection."
 readme = "PYPI.md"
 license = "Apache-2.0"
@@ -13,24 +13,24 @@ requires-python = ">=3.12,<3.15"
 dependencies = [
     "numpy>=2.0,<3",
     "pandas>=2.2,<4",
-    "batchforecast-series-plan==0.5.1",
-    "batchforecast-baselines==0.5.1",
-    "batchforecast-calibration==0.5.1",
-    "batchforecast-eval==0.5.1",
+    "batchforecast-series-plan==0.6.0",
+    "batchforecast-baselines==0.6.0",
+    "batchforecast-calibration==0.6.0",
+    "batchforecast-eval==0.6.0",
 ]
 
 [project.optional-dependencies]
 models = [
-    "batchforecast-models==0.5.1",
+    "batchforecast-models==0.6.0",
 ]
 ets = [
-    "batchforecast-models==0.5.1",
+    "batchforecast-models==0.6.0",
 ]
 arima = [
-    "batchforecast-models==0.5.1",
+    "batchforecast-models==0.6.0",
 ]
 theta = [
-    "batchforecast-models==0.5.1",
+    "batchforecast-models==0.6.0",
 ]
 
 [project.urls]

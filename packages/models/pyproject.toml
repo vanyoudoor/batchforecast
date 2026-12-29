@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "batchforecast-models"
-version = "0.5.1"
+version = "0.6.0"
 description = "Optional standalone AutoETS, AutoARIMA, and AutoTheta forecasting models with compiled C++20 kernels."
 readme = "README.md"
 license = "Apache-2.0 AND MPL-2.0 AND BSD-3-Clause AND (Apache-2.0 WITH LLVM-exception)"

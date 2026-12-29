@@ -120,7 +120,7 @@ The session is in memory, not a disk cache. A cutoff fixed at session creation c
 
 ## 6. Optional: fit automatic models
 
-With `batchforecast-models` installed (local development build via `batchforecast[models]`; see [installation notes](docs/install.md)), use `bf.forecast(data, h=7, mode="accurate")` to add AutoETS and AutoARIMA (`AutoTheta` is explicit-only via `Forecaster` and has no native intervals). The cycle is the one in section 1 (period 1 where no cycle is listed). This costs more and may need longer histories. It is a larger search, not a guarantee of lower error. To inspect individual fits:
+With `batchforecast-models` installed (install with `batchforecast[models]`; see [installation notes](docs/install.md)), use `bf.forecast(data, h=7, mode="accurate")` to add AutoETS and AutoARIMA (`AutoTheta` is explicit-only via `Forecaster` and has no native intervals). The cycle is the one in section 1 (period 1 where no cycle is listed). This costs more and may need longer histories. It is a larger search, not a guarantee of lower error. To inspect individual fits:
 
 ```python
 from batchforecast.models import AutoARIMA, AutoETS

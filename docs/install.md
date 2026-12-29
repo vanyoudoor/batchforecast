@@ -2,38 +2,21 @@
 
 Use standard CPython 3.12, 3.13, or 3.14 in a fresh virtual environment.
 
-> **Historical release vs. current development tree:** The published PyPI release `0.5.1` (tag `v0.5.1`) shipped the legacy per-model packages (`batchforecast-ets`, `batchforecast-arima`). The current development tree retains the internal version number `0.5.1` while consolidating `AutoETS`, `AutoARIMA`, and `AutoTheta` into a single optional distribution: **`batchforecast-models`** (`batchforecast_models.{ets,arima,theta}`). That consolidated package is **not yet published to PyPI**—do not mix local development wheels with same-version published wheels.
+## 1. Install 0.6.0
 
-All six projects in this source tree use version `0.5.1` and declare tested runtime dependency ranges (`numpy>=2.0,<3`, `pandas>=2.2,<4`; `batchforecast-models` declares the union `numpy>=2.0,<3`, `scipy>=1.14,<2`, `statsmodels>=0.14.4,<1`, `pandas>=2.2,<4`, and `coreforecast>=0.0.16,<1`).
-
-## 1. Local development wheels (six-package tree, unreleased)
-
-In a **fresh** virtual environment, pass the explicit local `.whl` file paths from a clean `./wheels` directory that holds **one** matching set of development wheels (only one platform/CPython wheel for `batchforecast-models`). Do **not** use `--find-links`: pip does not prefer local files over same-version packages on PyPI and may silently pick the historical published `0.5.1` main or base wheels instead. Passing local wheel paths pins those exact builds while still resolving third-party dependencies (`numpy`, `pandas`, `scipy`, `statsmodels`, `coreforecast`) from the configured index (add `--no-index --find-links=./deps` only if you also mirror third-party wheels offline).
+Choose one profile. The base project needs no C++ build. The optional models wheel requires Linux x86-64, glibc 2.34+ and GLIBCXX_3.4.29. See [platform notes](compatibility.md) before building elsewhere.
 
 ```bash
-# Base install: five pure-Python development wheels (no C++ compiler required)
-python -m pip install --only-binary=:all: \
-  ./wheels/batchforecast-0.5.1-py3-none-any.whl \
-  ./wheels/batchforecast_series_plan-0.5.1-py3-none-any.whl \
-  ./wheels/batchforecast_baselines-0.5.1-py3-none-any.whl \
-  ./wheels/batchforecast_calibration-0.5.1-py3-none-any.whl \
-  ./wheels/batchforecast_eval-0.5.1-py3-none-any.whl
-
-# Full install: all six matching development wheels (POSIX shell expands the single model wheel;
-# on PowerShell, cmd, or when ./wheels holds multiple Python versions, replace the wildcard
-# with the exact batchforecast_models-0.5.1-*.whl filename)
-python -m pip install --only-binary=:all: \
-  ./wheels/batchforecast-0.5.1-py3-none-any.whl \
-  ./wheels/batchforecast_series_plan-0.5.1-py3-none-any.whl \
-  ./wheels/batchforecast_baselines-0.5.1-py3-none-any.whl \
-  ./wheels/batchforecast_calibration-0.5.1-py3-none-any.whl \
-  ./wheels/batchforecast_eval-0.5.1-py3-none-any.whl \
-  ./wheels/batchforecast_models-0.5.1-*.whl
+python -m pip install "batchforecast==0.6.0"
+# Or, with all three native models:
+python -m pip install --only-binary=:all: "batchforecast[models]==0.6.0"
 ```
 
-Use only trusted wheels, and never mix development wheels with PyPI `0.5.1` packages or residual `batchforecast-ets` / `batchforecast-arima` / `batchforecast-theta` installations. The wheel metadata defines `batchforecast[models]` as the primary extra, and compatibility aliases `batchforecast[ets]`, `batchforecast[arima]`, and `batchforecast[theta]` each resolve to the **full** `batchforecast-models==0.5.1` package (no legacy per-model dependencies).
+**Upgrading from 0.5.1:** Prefer a new environment. The `ets`, `arima` and `theta` extras all install `batchforecast-models`, including its full dependency set. Keep importing classes from `batchforecast.models`. Replace direct imports from `batchforecast_ets` or `batchforecast_arima` with `batchforecast_models.ets` or `batchforecast_models.arima`. Old model instances are not accepted. Restart any notebook kernel after installation.
 
-Verify the **base** development-tree installation (checks capabilities added after the published `v0.5.1` release: `freq="QE"`, `Selection.combine()`, and `session.patch()`):
+Alternatively, download [BatchForecast-0.6.0-wheels.zip](https://github.com/vanyoudoor/batchforecast/releases/download/v0.6.0/BatchForecast-0.6.0-wheels.zip), verify SHA-256 against the release notes, extract it and run `python -m pip install --only-binary=:all: -r base.txt` or, on supported Linux hosts, `python -m pip install --only-binary=:all: -r linux.txt` from the extracted directory. Third-party wheels still require an index or cache.
+
+Verify the **base** installation:
 
 ```bash
 python -m pip check
@@ -64,7 +47,7 @@ nxt = pd.DataFrame({
 patched = sess.patch(append=nxt)
 assert patched.status == 'ok' and len(patched.forecast) == 2
 assert len(bf.forecast(sales, h=7)) == 21
-print('DEV_BASE_OK')
+print('BASE_OK')
 "
 ```
 
@@ -80,7 +63,7 @@ assert AutoETS.__module__.startswith('batchforecast_models.ets.')
 assert AutoARIMA.__module__.startswith('batchforecast_models.arima.')
 assert AutoTheta.__module__.startswith('batchforecast_models.theta.')
 assert len(bf.forecast(sales, h=7, mode='accurate')) == 21
-print('DEV_FULL_OK')
+print('FULL_OK')
 "
 ```
 
@@ -105,15 +88,11 @@ export EIGEN_INCLUDE_DIR=/path/to/eigen-3.4.1
 python -m pip install ./packages/models
 ```
 
-## 4. Historical published release (`v0.5.1` only)
-
-For reproducing the archived `v0.5.1` release (not this development tree), download [BatchForecast-0.5.1-wheels.zip](https://github.com/vanyoudoor/batchforecast/releases/download/v0.5.1/BatchForecast-0.5.1-wheels.zip), verify its SHA-256 against the release notes, extract it, and run `python -m pip install --only-binary=:all: -r base.txt` (or `-r linux.txt` on Linux x86-64, glibc 2.34+, `GLIBCXX_3.4.29`). That historical bundle uses the legacy per-model `batchforecast-ets` and `batchforecast-arima` distributions.
-
-## 5. Standalone modules
+## 4. Standalone modules
 
 Each standalone package can be installed from local source under `packages/`:
 
-- Pure-Python base modules (also published on PyPI as `0.5.1`): `./packages/series_plan` (`batchforecast-series-plan`), `./packages/ts_baselines` (`batchforecast-baselines`), `./packages/ts_calibration` (`batchforecast-calibration`), `./packages/ts_eval` (`batchforecast-eval`).
-- Optional native models (unreleased development tree only): `./packages/models` (`batchforecast-models`, exposing `batchforecast_models.{ets,arima,theta}`).
+- Pure-Python base modules (also published on PyPI as `0.6.0`): `./packages/series_plan` (`batchforecast-series-plan`), `./packages/ts_baselines` (`batchforecast-baselines`), `./packages/ts_calibration` (`batchforecast-calibration`), `./packages/ts_eval` (`batchforecast-eval`).
+- Optional native models: `./packages/models` (`batchforecast-models`, exposing `batchforecast_models.{ets,arima,theta}`).
 
 See [Installable modules](../README.md#installable-modules) for dependencies and API links.

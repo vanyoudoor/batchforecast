@@ -1,9 +1,8 @@
 # Release notes
 
-## Unreleased
+## 0.6.0
 
-These changes are available from the [source tree](docs/install.md), not
-the published 0.5.1 wheels. Use a fresh environment for local builds.
+Use a fresh environment for this [six-package release](docs/install.md).
 
 - Apply atomic session patches for new observations, corrections, additions
   and removals. Set a roster and cutoff per call or keep them fixed.

@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "batchforecast-baselines"
-version = "0.5.1"
+version = "0.6.0"
 description = "Standalone baseline and intermittent-demand forecasting models for single and batch series."
 readme = "README.md"
 license = "Apache-2.0"

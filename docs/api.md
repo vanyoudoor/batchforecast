@@ -7,7 +7,7 @@ Two-tier forecasting library for three-column panels (`unique_id`, `ds`, `y`), b
 - **Models**: `from batchforecast.models import Naive, SeasonalNaive, WindowAverage, CrostonClassic, CrostonSBA, TSB` (plus lazy optional `AutoETS`, `AutoARIMA`, `AutoTheta`).
 - **Synthetic datasets**: `from batchforecast.datasets import sales, weekly_sales` (unchanged; loaded only when imported explicitly).
 
-This reference describes the [unreleased development tree](install.md). For the published 0.5.1 API, see [the tagged reference](https://github.com/vanyoudoor/batchforecast/blob/v0.5.1/docs/api.md). Earlier trial interfaces are not supported. For runnable examples, see the [guide](../GUIDE.md).
+This reference describes [BatchForecast 0.6.0](install.md). For the published 0.5.1 API, see [the tagged reference](https://github.com/vanyoudoor/batchforecast/blob/v0.5.1/docs/api.md). Earlier trial interfaces are not supported. For runnable examples, see the [guide](../GUIDE.md).
 
 ---
 
@@ -88,7 +88,7 @@ Returns a `pandas.DataFrame` with `h` rows per entity, sorted by `(unique_id, ds
 | `AutoARIMA(season_length=1)` | `models` (compat alias `arima`, lazy) | yes | no | 1 for precheck |
 | `AutoTheta(season_length=1)` | `models` (compat alias `theta`, lazy) | no (requires `calibration_windows>=2`) | no | `4` |
 
-- `batchforecast[models]` is the primary extra (exact dependency `batchforecast-models==0.5.1`). Compatibility aliases `batchforecast[ets]`, `batchforecast[arima]`, and `batchforecast[theta]` each resolve to the full `batchforecast-models==0.5.1` package (no legacy per-model distributions).
+- `batchforecast[models]` is the primary extra (exact dependency `batchforecast-models==0.6.0`). Compatibility aliases `batchforecast[ets]`, `batchforecast[arima]`, and `batchforecast[theta]` each resolve to the full `batchforecast-models==0.6.0` package (no legacy per-model distributions).
 - The six base models are in `batchforecast.models.__all__`. `AutoETS`, `AutoARIMA`, and `AutoTheta` are resolved lazily via `__getattr__` and included in `dir(batchforecast.models)` so `from batchforecast.models import *` works in base-only installations.
 - Optional subpackages are imported only when `AutoETS` / `AutoARIMA` / `AutoTheta` is explicitly imported, when `mode="accurate"` is used (`batchforecast_models.ets` / `batchforecast_models.arima` only), or when a genuine instance from `batchforecast_models.ets` / `batchforecast_models.arima` / `batchforecast_models.theta` is passed to `Forecaster`.
 - `AutoTheta` is explicit-only (never part of `mode="fast"` or `mode="accurate"`), performs default `STM`/`OTM`/`DSTM`/`DOTM` point-forecast selection, accepts negative observations, has no native prediction intervals (pass `calibration_windows>=2` with `levels`), and is omitted from `.diagnostics`. Obtain Theta structure, decomposition, and optimization metrics (`objective`, `working_mse`, `candidates`; not AICc) directly from `batchforecast_models.theta.fit_and_forecast`.

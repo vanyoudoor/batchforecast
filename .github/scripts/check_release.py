@@ -1,4 +1,4 @@
-"""Offline check for the complete 0.5.1 release directory. Never uploads."""
+"""Offline check for the complete 0.6.0 release directory. Never uploads."""
 
 import base64
 import csv
@@ -12,8 +12,8 @@ import tomllib
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = "0.5.1"
-NATIVE = {"batchforecast-ets", "batchforecast-arima"}
+VERSION = "0.6.0"
+NATIVE = {"batchforecast-models"}
 TAGS = [f"cp{v}-cp{v}-manylinux_2_34_x86_64" for v in (312, 313, 314)]
 
 
@@ -42,7 +42,13 @@ def inspect_wheel(path, stem, module, project):
             require(data == (project / "src" / name).read_bytes(), name)
     for file in (project / "src" / module).rglob("*.py"):
         require(file.relative_to(project / "src").as_posix() in files, file)
-    require(sum(n.endswith(".so") for n in files) == int(module.replace("_", "-") in NATIVE), path)
+    binaries = [n for n in files if n.endswith(".so")]
+    if module.replace("_", "-") in NATIVE:
+        require(len(binaries) == 3, path)
+        for model in ("ets", "arima", "theta"):
+            require(sum(n.startswith(f"{module}/{model}/_kernel/_lib.") for n in binaries) == 1, model)
+    else:
+        require(not binaries, path)
     return files, info + "METADATA", info + "licenses/"
 
 
@@ -84,7 +90,7 @@ def check(directory):
             for file in config["license-files"]:
                 require(files[licenses + file] == (project / file).read_bytes(), file)
             expected[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
-    require(len(expected) == 18 and set(expected) == {f.name for f in directory.iterdir()}, directory)
+    require(len(expected) == 14 and set(expected) == {f.name for f in directory.iterdir()}, directory)
     for filename, digest in sorted(expected.items()):
         print(f"{digest}  {filename}")
 

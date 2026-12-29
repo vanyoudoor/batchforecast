@@ -1,6 +1,6 @@
 # `batchforecast_models`: Optional Standalone Forecasting Models
 
-Distribution name: `batchforecast-models` (optional native extension package, `0.5.1`).
+Distribution name: `batchforecast-models` (optional native extension package, `0.6.0`).
 
 Single distribution bundling three independent, standalone single-series forecasting subpackages:
 

@@ -1,4 +1,4 @@
-The five base distributions (version 0.5.1) contain only:
+The five base distributions (version 0.6.0) contain only:
   - batchforecast
   - batchforecast-series-plan
   - batchforecast-baselines
@@ -12,7 +12,7 @@ headers.
 Distinction between the root repository source tree and the five base distributions:
 This repository source tree also contains one separate optional native extension
 package, which is not included in the five base distributions:
-  - packages/models (batchforecast-models==0.5.1, primary `models` extra in
+  - packages/models (batchforecast-models==0.6.0, primary `models` extra in
     pyproject.toml; compatibility aliases `ets`, `arima`, and `theta` resolve
     to the same full package). Provides three independent subpackages:
     batchforecast_models.ets (AutoETS), batchforecast_models.arima (AutoARIMA),

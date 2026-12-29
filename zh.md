@@ -4,7 +4,7 @@
 
 把多个商品或指标放进一张表一次出预测，或自动按历史回测误差为每条序列挑出最优模型。
 
-[v0.5.1](https://github.com/vanyoudoor/batchforecast/releases/tag/v0.5.1) · [PyPI](https://pypi.org/project/batchforecast/) · CPython 3.12–3.14 · [Apache-2.0](LICENSE) · [English](README.md)
+[v0.6.0](https://github.com/vanyoudoor/batchforecast/releases/tag/v0.6.0) · [PyPI](https://pypi.org/project/batchforecast/) · CPython 3.12–3.14 · [Apache-2.0](LICENSE) · [English](README.md)
 
 ## 快速开始
 
@@ -38,38 +38,21 @@ print(weekly.summary)
 
 ## 安装
 
-在标准 CPython 3.12–3.14 的全新虚拟环境中，注意直接从 PyPI 安装拿到的是**历史已发布的 `v0.5.1` 版本**，**并非**当前六包开发树：
+在标准 CPython 3.12–3.14 的全新虚拟环境中任选一种：
 
 ```bash
-# 从 PyPI 安装历史已发 v0.5.1（非当前开发树）
-python -m pip install batchforecast
+# 基础版：五个纯 Python 项目包
+python -m pip install "batchforecast==0.6.0"
+
+# 包含 AutoETS、AutoARIMA 和 AutoTheta（Linux x86-64，glibc 2.34+，GLIBCXX_3.4.29）
+python -m pip install --only-binary=:all: "batchforecast[models]==0.6.0"
 ```
 
-<details>
-<summary>当前开发树（未发布的本地 wheel：五包基础或六包完整）</summary>
-
-当前六包开发树（内部同号 `0.5.1`，**尚未发布至 PyPI**）将三个可选原生模型合并为 `batchforecast-models`（命名空间 `batchforecast_models.{ets,arima,theta}`）。请从只含**一套**目标平台/CPython 版本的干净 `./wheels` 目录直接传入本地 `.whl` 文件路径（不要用 `--find-links`：pip 不会优先本地目录，仍可能选中 PyPI 同号主包或基础包）；三方依赖仍可联网获取：
-
-```bash
-# 完整安装（POSIX shell 会展开单个模型 wheel；PowerShell、cmd 或目录含多版本轮时请手动列出精确文件名）
-python -m pip install --only-binary=:all: \
-  ./wheels/batchforecast-0.5.1-py3-none-any.whl \
-  ./wheels/batchforecast_series_plan-0.5.1-py3-none-any.whl \
-  ./wheels/batchforecast_baselines-0.5.1-py3-none-any.whl \
-  ./wheels/batchforecast_calibration-0.5.1-py3-none-any.whl \
-  ./wheels/batchforecast_eval-0.5.1-py3-none-any.whl \
-  ./wheels/batchforecast_models-0.5.1-*.whl
-```
-
-去掉最后一行 `batchforecast_models` 文件即为五包纯 Python 基础安装。兼容别名 `batchforecast[ets]`、`batchforecast[arima]`、`batchforecast[theta]` 均会安装完整的 `batchforecast-models==0.5.1`（不再依赖旧分包）。验证命令与源码构建见[安装指南](docs/install.md)。
-
-</details>
-
-历史 `v0.5.1` 的纯 Python 基础模块也可从 PyPI 单独安装（例如 `python -m pip install batchforecast-baselines`）。`batchforecast-models` 源码编译（需 C++20 与 `EIGEN_INCLUDE_DIR`）及历史已发 `v0.5.1` 归档包说明见[安装指南](docs/install.md)。Intel Mac 安装 AutoARIMA 前请先读[平台说明](docs/compatibility.md)。
+`ets`、`arima`、`theta` 三个兼容选项现在都安装同一个完整模型包。升级、源码编译和预编译包见[安装指南](docs/install.md)。Intel Mac 使用 AutoARIMA 前请阅读[平台说明](docs/compatibility.md)。
 
 ## 为什么选择 BatchForecast？
 
-BatchForecast 是源自 [StatsForecast](https://github.com/Nixtla/statsforecast) 的独立项目。五个基础包仅依赖 Python/NumPy/pandas，不依赖 StatsForecast；`AutoETS`、`AutoARIMA` 与 `AutoTheta` 统一放入可选包 `batchforecast-models`（当前开发树，尚未发布）。
+BatchForecast 是源自 [StatsForecast](https://github.com/Nixtla/statsforecast) 的独立项目。五个基础包仅依赖 Python/NumPy/pandas，不依赖 StatsForecast；`AutoETS`、`AutoARIMA` 与 `AutoTheta` 统一放入可选包 `batchforecast-models`。
 
 你可以用它跑通从回测、逐序列选模到批量预测的完整流程，也可以只取其中某个独立模块接入已有项目。
 
