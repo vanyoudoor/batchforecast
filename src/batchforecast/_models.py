@@ -9,6 +9,8 @@ from typing import Any
 import numpy as np
 import batchforecast_baselines
 
+from .models import _is_missing_optional_package
+
 
 def _ets_diagnostic(result: Any) -> tuple[str, float]:
     structure = f"{result.model} components={result.components} m={int(result.season_length)}"
@@ -65,24 +67,17 @@ class _Candidate:
         return result.mean, result.lower, result.upper, self.diagnostic(result)
 
 
-def _load_batchforecast_arima():
+def _load_optional_submodule(module_name: str):
     try:
-        import batchforecast_arima
+        return __import__(module_name, fromlist=["*"])
     except ModuleNotFoundError as exc:
-        if exc.name == "batchforecast_arima":
+        if _is_missing_optional_package(exc, module_name):
             return None
         raise
-    return batchforecast_arima
 
 
-def _load_batchforecast_ets():
-    try:
-        import batchforecast_ets
-    except ModuleNotFoundError as exc:
-        if exc.name == "batchforecast_ets":
-            return None
-        raise
-    return batchforecast_ets
+def _no_native_intervals(*args: Any, **kwargs: Any) -> Any:
+    raise RuntimeError("AutoTheta does not support native prediction intervals")
 
 
 def _resolve_candidate(name: str, spec: Any) -> _Candidate | None:
@@ -107,19 +102,26 @@ def _resolve_candidate(name: str, spec: Any) -> _Candidate | None:
             supports_native=False, non_negative=True,
         )
 
-    package = type(spec).__module__.partition(".")[0]
-    if package == "batchforecast_arima":
-        arima = _load_batchforecast_arima()
+    module = type(spec).__module__
+    if module == "batchforecast_models.arima" or module.startswith("batchforecast_models.arima."):
+        arima = _load_optional_submodule("batchforecast_models.arima")
         if arima is not None and isinstance(spec, arima.AutoARIMA):
             return _Candidate(
                 name, spec, arima.required_history(spec), arima.forecast_series, arima.fit_and_forecast,
                 diagnostic=_arima_diagnostic,
             )
-    if package == "batchforecast_ets":
-        ets = _load_batchforecast_ets()
+    if module == "batchforecast_models.ets" or module.startswith("batchforecast_models.ets."):
+        ets = _load_optional_submodule("batchforecast_models.ets")
         if ets is not None and isinstance(spec, ets.AutoETS):
             return _Candidate(
                 name, spec, ets.required_history(spec), ets.forecast_series, ets.fit_and_forecast,
                 diagnostic=_ets_diagnostic,
+            )
+    if module == "batchforecast_models.theta" or module.startswith("batchforecast_models.theta."):
+        theta = _load_optional_submodule("batchforecast_models.theta")
+        if theta is not None and isinstance(spec, theta.AutoTheta):
+            return _Candidate(
+                name, spec, theta.required_history(spec), theta.forecast_series, _no_native_intervals,
+                supports_native=False, non_negative=False, diagnostic=None,
             )
     return None

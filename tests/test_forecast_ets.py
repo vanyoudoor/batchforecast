@@ -1,4 +1,4 @@
-"""Integration tests for optional batchforecast-ets (AutoETS) wiring."""
+"""Integration tests for optional batchforecast-models (AutoETS) wiring."""
 
 from importlib.util import find_spec
 import sys
@@ -8,12 +8,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-if find_spec("batchforecast_ets") is None:
-    pytest.skip("batchforecast-ets not installed", allow_module_level=True)
+if find_spec("batchforecast_models") is None:
+    pytest.skip("batchforecast-models not installed", allow_module_level=True)
 
 from batchforecast.models import AutoETS, SeasonalNaive
 from batchforecast.pro import ForecastError, Forecaster
-import batchforecast_ets
+from batchforecast_models import ets as batchforecast_ets
 
 _D_REFS = {
     "ets_56": {
@@ -103,15 +103,16 @@ def test_forecaster_accepts_auto_ets_and_standalone_instance(monkeypatch):
     assert np.allclose(pred.candidates["lower_80"].to_numpy(), _D_REFS["ets_64"]["lo-80"], atol=1e-6, rtol=0.0)
     assert np.allclose(pred.candidates["upper_80"].to_numpy(), _D_REFS["ets_64"]["hi-80"], atol=1e-6, rtol=0.0)
 
-    impostor = type("AutoETS", (), {"__module__": "batchforecast_ets.models"})()
+    impostor = type("AutoETS", (), {"__module__": "batchforecast_models.ets.models"})()
     with pytest.raises(ForecastError) as info:
         Forecaster(models=[impostor], freq=1)
     assert info.value.code == "invalid_option"
-    assert "installed batchforecast-ets package" in str(info.value)
+    assert "installed batchforecast-models package" in str(info.value)
 
     with monkeypatch.context() as ctx:
-        ctx.setitem(sys.modules, "batchforecast_arima", None)
-        with pytest.raises(ImportError, match=r"batchforecast\[arima\]"):
+        ctx.setitem(sys.modules, "batchforecast_models", None)
+        ctx.delitem(sys.modules, "batchforecast_models.arima", raising=False)
+        with pytest.raises(ImportError, match=r"batchforecast\[models\]"):
             from batchforecast.models import AutoARIMA  # noqa: F401
 
 
@@ -210,10 +211,10 @@ def test_batch_ets_tiny_history_is_local():
 
 
 def test_batch_does_not_swallow_broken_extension_error(monkeypatch):
-    import batchforecast_ets.models as ets_models
+    import batchforecast_models.ets.models as ets_models
 
     def broken_loader():
-        raise ImportError("batchforecast_ets C++ extension (_lib) is not available")
+        raise ImportError("batchforecast_models.ets C++ extension (_lib) is not available")
 
     monkeypatch.setattr(ets_models, "_load_kernel", broken_loader)
     good = pd.DataFrame(dict(unique_id="B", ds=np.arange(1, 41), y=np.arange(40.0) % 4 + 3.0))
@@ -267,20 +268,23 @@ def test_session_detects_batchforecast_ets_implementation_change(monkeypatch):
 
     real_fit = batchforecast_ets.fit_and_forecast
     monkeypatch.setattr(batchforecast_ets, "fit_and_forecast", lambda *a, **kw: real_fit(*a, **kw))
-    with pytest.raises(RuntimeError, match="implementation changed at batchforecast_ets.fit_and_forecast"):
+    with pytest.raises(RuntimeError, match=r"implementation changed at batchforecast_models\.ets\.fit_and_forecast"):
         session.update(df)
 
 
 def test_missing_transitive_dependency_in_batchforecast_ets_is_not_masked(monkeypatch):
-    broken = types.ModuleType("batchforecast_ets")
+    pkg = types.ModuleType("batchforecast_models")
+    pkg.__path__ = []
+    broken = types.ModuleType("batchforecast_models.ets")
 
     def _missing_statsmodels(name):
         raise ModuleNotFoundError("No module named 'statsmodels'", name="statsmodels")
 
     broken.__getattr__ = _missing_statsmodels
-    monkeypatch.setitem(sys.modules, "batchforecast_ets", broken)
+    monkeypatch.setitem(sys.modules, "batchforecast_models", pkg)
+    monkeypatch.setitem(sys.modules, "batchforecast_models.ets", broken)
 
-    fake_spec = type("AutoETS", (), {"__module__": "batchforecast_ets.models"})()
+    fake_spec = type("AutoETS", (), {"__module__": "batchforecast_models.ets.models"})()
     from batchforecast._models import _resolve_candidate
 
     with pytest.raises(ModuleNotFoundError, match="statsmodels") as info:

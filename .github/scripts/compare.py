@@ -5,7 +5,7 @@ from statistics import NormalDist
 import sys
 
 import numpy as np
-from batchforecast_arima import AutoARIMA, ArimaOrder, fit_and_forecast
+from batchforecast_models.arima import AutoARIMA, ArimaOrder, fit_and_forecast
 
 
 def verify(y, ref):

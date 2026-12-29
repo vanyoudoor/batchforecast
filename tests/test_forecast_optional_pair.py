@@ -1,4 +1,4 @@
-"""Dual-model integration tests when both batchforecast-ets and batchforecast-arima are installed."""
+"""Dual-model integration tests when batchforecast-models is installed."""
 
 from pathlib import Path
 from runpy import run_path
@@ -10,20 +10,20 @@ import numpy as np
 import pandas as pd
 import pytest
 
-if find_spec("batchforecast_arima") is None or find_spec("batchforecast_ets") is None:
-    pytest.skip("requires both batchforecast-arima and batchforecast-ets", allow_module_level=True)
+if find_spec("batchforecast_models") is None:
+    pytest.skip("requires batchforecast-models", allow_module_level=True)
 
 from batchforecast.models import AutoARIMA, AutoETS, SeasonalNaive
 from batchforecast.pro import ForecastError, Forecaster
-import batchforecast_arima
-import batchforecast_ets
+from batchforecast_models import arima as batchforecast_arima
+from batchforecast_models import ets as batchforecast_ets
 
 _ARIMA_64 = {
     "mean": [52.800023466695976, 46.95777525279453, 50.06085300917273, 48.178438521616016],
     "lo-80": [51.415060886410735, 45.572812672509286, 48.67589042888749, 46.793475941330776],
     "hi-80": [54.184986046981216, 48.34273783307977, 51.44581558945797, 49.563401101901256],
 }
-_platform = run_path(str(Path(__file__).resolve().parents[1] / "packages/ts_arima/tests/platform_refs.py"))
+_platform = run_path(str(Path(__file__).resolve().parents[1] / "packages/models/tests/arima/platform_refs.py"))
 if _platform["run"] is not None:
     _ARIMA_64 = _platform["native"](64)
 _ETS_64 = {
@@ -87,7 +87,7 @@ def test_session_tracks_both_optional_packages(monkeypatch):
     ).session(h=2, windows=1, levels=[80])
     first = session.update(df)
     assert first.failures == ()
-    assert calls == ["batchforecast_arima", "batchforecast_ets"] * 2
+    assert calls == ["batchforecast_models.arima", "batchforecast_models.ets"] * 2
 
     calls.clear()
     second = session.update(df.iloc[::-1])
@@ -95,21 +95,21 @@ def test_session_tracks_both_optional_packages(monkeypatch):
     assert calls == []
 
     with monkeypatch.context() as ctx:
-        ctx.setattr(batchforecast_ets, "fit_and_forecast", real_fits["batchforecast_ets"])
-        with pytest.raises(RuntimeError, match="implementation changed at batchforecast_ets.fit_and_forecast"):
+        ctx.setattr(batchforecast_ets, "fit_and_forecast", real_fits["batchforecast_models.ets"])
+        with pytest.raises(RuntimeError, match=r"implementation changed at batchforecast_models\.ets\.fit_and_forecast"):
             session.update(df)
 
     with monkeypatch.context() as ctx:
-        ctx.setattr(batchforecast_arima, "fit_and_forecast", real_fits["batchforecast_arima"])
-        with pytest.raises(RuntimeError, match="implementation changed at batchforecast_arima.fit_and_forecast"):
+        ctx.setattr(batchforecast_arima, "fit_and_forecast", real_fits["batchforecast_models.arima"])
+        with pytest.raises(RuntimeError, match=r"implementation changed at batchforecast_models\.arima\.fit_and_forecast"):
             session.update(df)
 
 
 @pytest.mark.parametrize(
     "first_pkg,second_pkg",
     [
-        ("batchforecast_arima", "batchforecast_ets"),
-        ("batchforecast_ets", "batchforecast_arima"),
+        ("batchforecast_models.arima", "batchforecast_models.ets"),
+        ("batchforecast_models.ets", "batchforecast_models.arima"),
     ],
 )
 def test_dual_optional_models_both_load_orders(first_pkg, second_pkg):
@@ -145,3 +145,60 @@ print("DUAL_LOAD_ORDER_OK", {first_pkg!r}, {second_pkg!r})
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"
     assert "DUAL_LOAD_ORDER_OK" in proc.stdout
+
+
+def test_session_scopes_binding_checks_to_selected_model_subpackages(monkeypatch):
+    import batchforecast_models
+    from batchforecast_models import theta as batchforecast_theta
+
+    df = _reference_df()
+
+    # ETS-only session ignores loading or replacing arima / theta, but catches ets changes.
+    ets_session = Forecaster(models={"ets": AutoETS(4)}, freq=1).session(h=2, windows=1, levels=[80])
+    assert ets_session.update(df).failures == ()
+
+    with monkeypatch.context() as ctx:
+        real_arima_fit = batchforecast_arima.fit_and_forecast
+        real_theta_fit = batchforecast_theta.fit_and_forecast
+        ctx.setattr(batchforecast_arima, "fit_and_forecast", lambda *a, **kw: real_arima_fit(*a, **kw))
+        ctx.setattr(batchforecast_theta, "fit_and_forecast", lambda *a, **kw: real_theta_fit(*a, **kw))
+        ctx.setattr(batchforecast_models, "arima", batchforecast_theta)
+        ctx.setitem(sys.modules, "batchforecast_models.arima", batchforecast_theta)
+        assert ets_session.update(df).failures == ()
+
+    with monkeypatch.context() as ctx:
+        ctx.setattr(batchforecast_models, "ets", batchforecast_arima)
+        with pytest.raises(RuntimeError, match=r"implementation changed at batchforecast_models\.ets"):
+            ets_session.update(df)
+
+    with monkeypatch.context() as ctx:
+        import batchforecast_models.ets._kernel.ets as ets_kernel
+
+        real_etsforecast = ets_kernel.etsforecast
+        ctx.setattr(ets_kernel, "etsforecast", lambda *a, **kw: real_etsforecast(*a, **kw))
+        with pytest.raises(RuntimeError, match=r"implementation changed at batchforecast_models\.ets\._kernel\.ets\.etsforecast"):
+            ets_session.update(df)
+
+    # First-time lazy import of an unselected sibling subpackage in a fresh process must not trip the session.
+    code = """
+import sys
+import numpy as np
+import pandas as pd
+from batchforecast.models import AutoETS
+from batchforecast.pro import Forecaster
+
+assert "batchforecast_models.arima" not in sys.modules
+assert "batchforecast_models.theta" not in sys.modules
+t = np.arange(64)
+y = 40 + t * 0.15 + np.array([3.0, -2.0, 1.0, -2.0])[t % 4] + np.random.default_rng(17).normal(size=len(t))
+df = pd.DataFrame({"unique_id": ["S1"] * 64, "ds": np.arange(1, 65), "y": y})
+sess = Forecaster(models={"ets": AutoETS(4)}, freq=1).session(h=2, windows=1, levels=[80])
+assert sess.update(df).failures == ()
+import batchforecast_models.arima
+import batchforecast_models.theta
+assert sess.update(df).failures == ()
+print("UNSELECTED_LOAD_OK")
+"""
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"
+    assert "UNSELECTED_LOAD_OK" in proc.stdout

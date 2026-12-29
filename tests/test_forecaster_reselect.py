@@ -481,8 +481,8 @@ def test_reselect_from_session_is_independent(zero_guard):
 
 
 def test_reselect_with_optional_auto_ets_and_auto_arima_zero_calls(zero_guard, monkeypatch):
-    ets_mod = pytest.importorskip("batchforecast_ets")
-    arima_mod = pytest.importorskip("batchforecast_arima")
+    ets_mod = pytest.importorskip("batchforecast_models.ets")
+    arima_mod = pytest.importorskip("batchforecast_models.arima")
 
     orig_ets = ets_mod.forecast_series
     orig_arima = arima_mod.forecast_series

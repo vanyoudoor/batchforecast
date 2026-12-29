@@ -1,4 +1,4 @@
-"""Integration tests for optional batchforecast-arima (AutoARIMA) wiring."""
+"""Integration tests for optional batchforecast-models (AutoARIMA) wiring."""
 
 from pathlib import Path
 from runpy import run_path
@@ -10,12 +10,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-if find_spec("batchforecast_arima") is None:
-    pytest.skip("batchforecast-arima not installed", allow_module_level=True)
+if find_spec("batchforecast_models") is None:
+    pytest.skip("batchforecast-models not installed", allow_module_level=True)
 
 from batchforecast.models import AutoARIMA, SeasonalNaive
 from batchforecast.pro import ForecastError, Forecaster
-import batchforecast_arima
+from batchforecast_models import arima as batchforecast_arima
 
 _C_REFS = {
     "arima_56": {
@@ -63,7 +63,7 @@ def _reference_df() -> pd.DataFrame:
     return pd.DataFrame({"unique_id": ["S1"] * 64, "ds": np.arange(1, 65), "y": y})
 
 
-_platform = run_path(str(Path(__file__).resolve().parents[1] / "packages/ts_arima/tests/platform_refs.py"))
+_platform = run_path(str(Path(__file__).resolve().parents[1] / "packages/models/tests/arima/platform_refs.py"))
 if _platform["run"] is not None:
     _C_REFS = {f"arima_{n}": _platform["native"](n) for n in (56, 60, 64)}
     _E_ARIMA_REF = _platform["calibrated"](_reference_df()["y"].to_numpy())
@@ -117,15 +117,16 @@ def test_forecaster_accepts_auto_arima_and_standalone_instance(monkeypatch):
     assert np.allclose(pred.candidates["lower_80"].to_numpy(), _C_REFS["arima_64"]["lo-80"], atol=1e-6, rtol=0.0)
     assert np.allclose(pred.candidates["upper_80"].to_numpy(), _C_REFS["arima_64"]["hi-80"], atol=1e-6, rtol=0.0)
 
-    impostor = type("AutoARIMA", (), {"__module__": "batchforecast_arima.models"})()
+    impostor = type("AutoARIMA", (), {"__module__": "batchforecast_models.arima.models"})()
     with pytest.raises(ForecastError) as info:
         Forecaster(models=[impostor], freq=1)
     assert info.value.code == "invalid_option"
-    assert "installed batchforecast-arima package" in str(info.value)
+    assert "installed batchforecast-models package" in str(info.value)
 
     with monkeypatch.context() as ctx:
-        ctx.setitem(sys.modules, "batchforecast_ets", None)
-        with pytest.raises(ImportError, match=r"batchforecast\[ets\]"):
+        ctx.setitem(sys.modules, "batchforecast_models", None)
+        ctx.delitem(sys.modules, "batchforecast_models.ets", raising=False)
+        with pytest.raises(ImportError, match=r"batchforecast\[models\]"):
             from batchforecast.models import AutoETS  # noqa: F401
 
 
@@ -250,10 +251,10 @@ def test_auto_arima_overflow_failure_is_structured_and_isolated():
 
 
 def test_batch_does_not_swallow_broken_arima_extension_error(monkeypatch):
-    import batchforecast_arima.models as arima_models
+    import batchforecast_models.arima.models as arima_models
 
     def broken_loader():
-        raise ImportError("batchforecast_arima C++ extension (_lib) is not available")
+        raise ImportError("batchforecast_models.arima C++ extension (_lib) is not available")
 
     monkeypatch.setattr(arima_models, "_load_kernel", broken_loader)
     good = pd.DataFrame(dict(unique_id="B", ds=np.arange(1, 41), y=np.arange(40.0) % 4 + 3.0))
@@ -308,20 +309,23 @@ def test_session_detects_batchforecast_arima_implementation_change(monkeypatch):
 
     real_fit = batchforecast_arima.fit_and_forecast
     monkeypatch.setattr(batchforecast_arima, "fit_and_forecast", lambda *a, **kw: real_fit(*a, **kw))
-    with pytest.raises(RuntimeError, match="implementation changed at batchforecast_arima.fit_and_forecast"):
+    with pytest.raises(RuntimeError, match=r"implementation changed at batchforecast_models\.arima\.fit_and_forecast"):
         session.update(df)
 
 
 def test_missing_transitive_dependency_in_batchforecast_arima_is_not_masked(monkeypatch):
-    broken = types.ModuleType("batchforecast_arima")
+    pkg = types.ModuleType("batchforecast_models")
+    pkg.__path__ = []
+    broken = types.ModuleType("batchforecast_models.arima")
 
     def _missing_coreforecast(name):
         raise ModuleNotFoundError("No module named 'coreforecast'", name="coreforecast")
 
     broken.__getattr__ = _missing_coreforecast
-    monkeypatch.setitem(sys.modules, "batchforecast_arima", broken)
+    monkeypatch.setitem(sys.modules, "batchforecast_models", pkg)
+    monkeypatch.setitem(sys.modules, "batchforecast_models.arima", broken)
 
-    fake_spec = type("AutoARIMA", (), {"__module__": "batchforecast_arima.models"})()
+    fake_spec = type("AutoARIMA", (), {"__module__": "batchforecast_models.arima.models"})()
     from batchforecast._models import _resolve_candidate
 
     with pytest.raises(ModuleNotFoundError, match="coreforecast") as info:

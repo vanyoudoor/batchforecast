@@ -260,43 +260,43 @@ def _has_module(name: str) -> bool:
         return False
 
 
+_LEGACY_PACKAGES = (
+    "ts_arima",
+    "ts_ets",
+    "ts_theta",
+    "batchforecast_arima",
+    "batchforecast_ets",
+    "batchforecast_theta",
+)
+_OPTIONAL_SPECS = {
+    "AutoARIMA": "batchforecast_models.arima",
+    "AutoETS": "batchforecast_models.ets",
+    "AutoTheta": "batchforecast_models.theta",
+}
+
+
 def _unsupported_spec_message(name: str, spec: Any, *, index: int | None = None) -> str:
     loc = f" at index {index}" if index is not None else ""
     spec_type = type(spec).__name__
-    package = type(spec).__module__.partition(".")[0]
-    if spec_type == "AutoARIMA":
-        if package in ("ts_arima", "ts_ets"):
+    module = type(spec).__module__
+    package = module.partition(".")[0]
+    if spec_type in _OPTIONAL_SPECS:
+        target_mod = _OPTIONAL_SPECS[spec_type]
+        if package in _LEGACY_PACKAGES:
             return (
                 f"unsupported model spec for {name!r}{loc}; "
                 f"legacy module {package!r} is not supported; "
-                "use batchforecast_arima via `batchforecast[arima]`"
+                f"use {target_mod} via `batchforecast[models]` (batchforecast-models)"
             )
-        if package == "batchforecast_arima" and not _has_module("batchforecast_arima"):
+        if (module == target_mod or module.startswith(f"{target_mod}.")) and not _has_module("batchforecast_models"):
             return (
                 f"unsupported model spec for {name!r}{loc}; "
-                "AutoARIMA requires optional package batchforecast-arima "
-                "(install with `batchforecast[arima]`)"
+                f"{spec_type} requires optional package batchforecast-models "
+                "(install with `batchforecast[models]`)"
             )
         return (
             f"unsupported model spec for {name!r}{loc}; "
-            "only AutoARIMA instances from the installed batchforecast-arima package are supported"
-        )
-    if spec_type == "AutoETS":
-        if package in ("ts_ets", "ts_arima"):
-            return (
-                f"unsupported model spec for {name!r}{loc}; "
-                f"legacy module {package!r} is not supported; "
-                "use batchforecast_ets via `batchforecast[ets]`"
-            )
-        if package == "batchforecast_ets" and not _has_module("batchforecast_ets"):
-            return (
-                f"unsupported model spec for {name!r}{loc}; "
-                "AutoETS requires optional package batchforecast-ets "
-                "(install with `batchforecast[ets]`)"
-            )
-        return (
-            f"unsupported model spec for {name!r}{loc}; "
-            "only AutoETS instances from the installed batchforecast-ets package are supported"
+            f"only {spec_type} instances from the installed batchforecast-models package ({target_mod}) are supported"
         )
     if index is not None:
         return f"unsupported model spec for {name!r}{loc}; only built-in model instances are supported"
@@ -1020,6 +1020,250 @@ def _select_strict(df: pd.DataFrame, options: _SelectionOptions) -> _SelectionTa
         levels=options.levels,
         horizon=options.horizon,
     )
+
+
+def _can_reuse_windows(options: _SelectionOptions) -> bool:
+    """True only for single-step, stride-1, point-only selection without diagnostics or intervals."""
+    return (
+        options.horizon == 1
+        and options.window_h == 1
+        and options.step == 1
+        and options.windows_count >= 1
+        and options.levels is None
+        and options.cal_windows is None
+        and not options.include_diagnostics
+    )
+
+
+def _match_single_append_prefix(
+    prev_data: tuple[str, bytes, bytes],
+    new_data: tuple[str, bytes, bytes],
+    times_itemsize: int,
+) -> bool:
+    """True iff new_data strictly appends exactly one observation to bit-identical prev_data."""
+    prev_dtype, prev_times_bytes, prev_values_bytes = prev_data
+    new_dtype, new_times_bytes, new_values_bytes = new_data
+    if new_dtype != prev_dtype:
+        return False
+    prev_vlen = len(prev_values_bytes)
+    if prev_vlen <= 0 or len(new_values_bytes) != prev_vlen + 8:
+        return False
+    prev_tlen = len(prev_times_bytes)
+    if len(new_times_bytes) != prev_tlen + times_itemsize:
+        return False
+    if prev_tlen * 8 != prev_vlen * times_itemsize:
+        return False
+    # Exact bit-for-bit prefix comparison preserves signed zero, subnormals, and extreme values.
+    return (
+        new_times_bytes[:prev_tlen] == prev_times_bytes
+        and new_values_bytes[:prev_vlen] == prev_values_bytes
+    )
+
+
+def _extract_reused_forecasts(
+    prev_result: _SelectionColumns,
+    plan: EntityBacktestPlan,
+    model_names: tuple[str, ...],
+) -> list[np.ndarray] | None:
+    """Extract W aligned per-window candidate forecast vectors if provably identical."""
+    n_models = len(model_names)
+    windows = plan.windows
+    n_windows = len(windows)
+    prev_hist = prev_result.history
+    prev_cand = prev_result.candidates
+    if prev_hist is None or prev_cand is None or n_windows < 1 or n_models < 1:
+        return None
+    hist_fc = prev_hist.get("forecast")
+    hist_cutoff = prev_hist.get("cutoff")
+    hist_ds = prev_hist.get("ds")
+    hist_models = prev_hist.get("model")
+    hist_uids = prev_hist.get("unique_id")
+    cand_fc = prev_cand.get("forecast")
+    cand_ds = prev_cand.get("ds")
+    cand_models = prev_cand.get("model")
+    cand_uids = prev_cand.get("unique_id")
+    if (
+        not isinstance(hist_fc, np.ndarray)
+        or not isinstance(hist_cutoff, np.ndarray)
+        or not isinstance(hist_ds, np.ndarray)
+        or not isinstance(hist_models, list)
+        or not isinstance(hist_uids, list)
+        or not isinstance(cand_fc, np.ndarray)
+        or not isinstance(cand_ds, np.ndarray)
+        or not isinstance(cand_models, list)
+        or not isinstance(cand_uids, list)
+    ):
+        return None
+    expected_hist_len = n_windows * n_models
+    if (
+        hist_fc.dtype != np.float64
+        or cand_fc.dtype != np.float64
+        or hist_fc.shape != (expected_hist_len,)
+        or hist_cutoff.shape != (expected_hist_len,)
+        or hist_ds.shape != (expected_hist_len,)
+        or len(hist_models) != expected_hist_len
+        or len(hist_uids) != expected_hist_len
+        or cand_fc.shape != (n_models,)
+        or cand_ds.shape != (n_models,)
+        or len(cand_models) != n_models
+        or len(cand_uids) != n_models
+    ):
+        return None
+    target_dtype = windows[0].target_times.dtype
+    if hist_cutoff.dtype != target_dtype or hist_ds.dtype != target_dtype or cand_ds.dtype != target_dtype:
+        return None
+    expected_model_list = list(model_names)
+    if cand_models != expected_model_list or hist_models != expected_model_list * n_windows:
+        return None
+    uid = plan.entity_id
+    if any(u != uid or type(u) is not type(uid) for u in cand_uids) or any(
+        u != uid or type(u) is not type(uid) for u in hist_uids
+    ):
+        return None
+    reused: list[np.ndarray] = []
+    for w_idx in range(n_windows - 1):
+        prev_start = (w_idx + 1) * n_models
+        prev_stop = prev_start + n_models
+        win = windows[w_idx]
+        if not np.all(hist_cutoff[prev_start:prev_stop] == win.cutoff):
+            return None
+        if not np.all(hist_ds[prev_start:prev_stop] == win.target_times[0]):
+            return None
+        preds = np.array(hist_fc[prev_start:prev_stop], dtype=np.float64, copy=True)
+        if not np.isfinite(preds).all():
+            return None
+        reused.append(preds)
+    # Previous future target must equal the new last backtest target; together with the
+    # byte-identical prefix of length T (and new length T+1), the previous future origin
+    # matches the new last backtest training prefix.
+    last_win = windows[n_windows - 1]
+    if not np.all(cand_ds == last_win.target_times[0]):
+        return None
+    last_preds = np.array(cand_fc, dtype=np.float64, copy=True)
+    if not np.isfinite(last_preds).all():
+        return None
+    reused.append(last_preds)
+    return reused
+
+
+def _run_backtest_reusing_windows(
+    series: PreparedSeries,
+    plan: EntityBacktestPlan,
+    model_items: tuple[_Candidate, ...],
+    reused_preds: list[np.ndarray],
+    *,
+    metric: str,
+    window_total: bool,
+) -> tuple[_Columns, _Columns]:
+    model_names = tuple(candidate.name for candidate in model_items)
+    builder = _OriginTableBuilder(model_names, None, 1, include_history=True)
+    sample_keys: list[Any] = []
+    actuals: list[float] = []
+    cand_pairs: dict[str, list[tuple[Any, float]]] = {name: [] for name in model_names}
+
+    for win, win_preds in zip(plan.windows, reused_preds, strict=True):
+        target_y = series.values[win.target_start : win.target_end]
+        target_ds = win.target_times
+        if window_total:
+            cutoff = _time_at(series.times, win.train_end - 1)
+            sample_keys.append(cutoff)
+            actuals.append(_total(target_y, 1, series.entity_id, None, cutoff, "actual_total"))
+        else:
+            win_keys = [(win.cutoff, t) for t in target_ds]
+            sample_keys.extend(win_keys)
+            actuals.extend(target_y.tolist())
+
+        preds_list: list[np.ndarray] = []
+        lo_list: list[_Bounds | None] = []
+        hi_list: list[_Bounds | None] = []
+        for m_idx, name in enumerate(model_names):
+            preds = win_preds[m_idx : m_idx + 1]
+            preds_list.append(preds)
+            lo_list.append(None)
+            hi_list.append(None)
+            if window_total:
+                total = _total(preds, 1, series.entity_id, name, cutoff, "prediction_total")
+                cand_pairs[name].append((cutoff, total))
+            else:
+                cand_pairs[name].extend(zip(win_keys, preds.tolist(), strict=True))
+        builder.append_origin(
+            series.entity_id, target_ds, preds_list, lo_list, hi_list,
+            cutoff=win.cutoff, target_y=target_y,
+        )
+
+    selection = _evaluate_entity(
+        series.entity_id, sample_keys, actuals, cand_pairs,
+        model_names=model_names, metric=metric, window_total=window_total,
+    )
+    scores: _Columns = {
+        "unique_id": [series.entity_id] * len(selection.scores),
+        "model": [item.model for item in selection.scores],
+        "n": np.asarray([item.n for item in selection.scores], dtype=np.int64),
+        metric: np.asarray([getattr(item, metric) for item in selection.scores], dtype=np.float64),
+        "selected": np.asarray([item.selected for item in selection.scores], dtype=bool),
+    }
+    return builder.columns(), scores
+
+
+def _select_prepared_reusing_windows(
+    series: PreparedSeries,
+    options: _SelectionOptions,
+    expected_cutoff: int | np.datetime64 | None,
+    prev_result: _SelectionColumns,
+) -> tuple[_SelectionColumns, int]:
+    """Run selection reusing all W overlapping single-step point predictions when provably safe."""
+    if expected_cutoff is not None:
+        actual = _time_at(series.times, -1)
+        if actual != expected_cutoff:
+            raise _CutoffMismatch(series.entity_id, actual, expected_cutoff)
+    prepared = (series,)
+    horizons = plan_future(prepared, freq=options.freq, h=options.horizon)
+    plans = _checked_backtest_plan(
+        prepared,
+        options.model_items,
+        horizon=options.window_h,
+        future_horizon=options.horizon,
+        windows=options.windows_count,
+        step=options.step,
+        calibration_windows=options.cal_windows,
+    )
+    _check_non_negative(prepared, options.model_items)
+    model_names = tuple(c.name for c in options.model_items)
+    reused_preds = _extract_reused_forecasts(prev_result, plans[0], model_names)
+    if reused_preds is None:
+        history, scores = _run_backtest(
+            prepared,
+            plans,
+            options.model_items,
+            metric=options.metric,
+            window_total=options.score_unit == "window_total",
+            horizon=options.window_h,
+            levels=options.levels,
+            calibration_windows=options.cal_windows,
+        )
+        reused_count = 0
+    else:
+        history, scores = _run_backtest_reusing_windows(
+            series,
+            plans[0],
+            options.model_items,
+            reused_preds,
+            metric=options.metric,
+            window_total=options.score_unit == "window_total",
+        )
+        reused_count = len(reused_preds)
+    candidates, summary, diagnostics = _run_future(
+        prepared,
+        horizons,
+        options.model_items,
+        horizon=options.horizon,
+        levels=options.levels,
+        calibration_windows=options.cal_windows,
+        winners=_winners(scores),
+        include_diagnostics=options.include_diagnostics,
+    )
+    assert summary is not None
+    return _SelectionColumns(history, scores, candidates, summary, diagnostics), reused_count
 
 
 def _select_prepared(

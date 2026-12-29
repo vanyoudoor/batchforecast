@@ -59,16 +59,16 @@ All return types are frozen dataclasses:
 
 ## Supported Frequencies and Input Constraints
 
-- **Supported frequencies**: Integer `1` or exact string `"1"` (both normalized to integer `1`; rejects `" 1"`, `"01"`, `"+1"`, `"1.0"`, `bool`, `np.bool_`, `np.timedelta64`, floats, and complex numbers), or strings `"D"`, `"h"`, `"ME"`, and `"W-MON"` through `"W-SUN"` (strictly uppercase seven anchors). **Integer periods are distinct from calendar dates**: use `"D"` for daily dates; frequencies are never guessed.
+- **Supported frequencies**: Integer `1` or exact string `"1"` (both normalized to integer `1`; rejects `" 1"`, `"01"`, `"+1"`, `"1.0"`, `bool`, `np.bool_`, `np.timedelta64`, floats, and complex numbers), or strings `"D"`, `"h"`, `"ME"`, `"QE"`, and `"W-MON"` through `"W-SUN"` (strictly uppercase seven anchors). **Integer periods are distinct from calendar dates**: use `"D"` for daily dates; frequencies are never guessed.
 - **Equal-length 1D inputs**: `prepare_series` requires non-empty, equal-length 1D sequences or arrays for `entity_ids`, `times`, and `values`; `values` must be numeric (non-boolean).
 - **Integer periods (`freq=1` or `"1"`)**: Accepts signed `int64`-range integers; rejects booleans, timedeltas, out-of-range `uint64`, date types, and invalid elements (passing dates prompts switching to a calendar frequency). `normalize_int_times` does not mutate the input or its writeable flag; the returned read-only array may share memory with the input (subsequent mutations to the source array may become visible, so copy if you need a snapshot).
 - **Daily (`freq="D"`)**: Accepts timezone-naive midnight `datetime64` arrays with step size 1 and unit in `D/h/m/s/ms/us/ns`, or sequences of pure `datetime.date` (not `datetime`); rejects `NaT`, non-midnight timestamps, and invalid units.
-- **Hourly / month-end / weekly-anchor (`"h"`, `"ME"`, `"W-MON"`..`"W-SUN"`)**:
-  - Represent timezone-naive whole hours (1-hour steps), Gregorian month-end midnight (1-month steps), and anchor-weekday midnight (7-day steps).
+- **Hourly / month-end / quarter-end / weekly-anchor (`"h"`, `"ME"`, `"QE"`, `"W-MON"`..`"W-SUN"`)**:
+  - Represent timezone-naive whole hours (1-hour steps), Gregorian month-end midnight (1-month steps), Gregorian quarter-end midnight (`3/31`, `6/30`, `9/30`, `12/31`; 3-month steps), and anchor-weekday midnight (7-day steps).
   - Accept only `datetime64` arrays with step size 1 and unit in `s/ms/us/ns`, or sequences of `np.datetime64` scalars with matching unit (no strings, Python `datetime`, or mixed units).
-  - Years must be within `1..9999` and representable in the input unit; validation checks raw ticks and advances by exact hours, Gregorian months, or 7 days (never approximating months with a fixed day count).
+  - Years must be within `1..9999` and representable in the input unit; validation checks raw ticks and advances by exact hours, Gregorian months, Gregorian quarters, or 7 days (never approximating months/quarters with a fixed day count, and never rolling non-anchor dates to the next anchor).
   - Verify original timezones and ranges before converting to NumPy; lost timezones or prior wraparound cannot be detected.
-- **Single last-timestamp validation**: For `"h"`, `"ME"`, and `"W-MON"`..`"W-SUN"`, `validate_last_time` accepts only `np.datetime64`.
+- **Single last-timestamp validation**: For `"h"`, `"ME"`, `"QE"`, and `"W-MON"`..`"W-SUN"`, `validate_last_time` accepts only `np.datetime64`.
 - **Window parameters**: `length`, `h`, `n_windows`, and `step_size` in `window_span`, `plan_windows`, and `plan_backtest` must be positive integers (no booleans or timedeltas). `plan_windows(8, h=2, n_windows=3, step_size=2)` yields training ends `2, 4, 6` and final target `[6:8]`.
 - **Window formula**: For a series of length `T`, window `j` (`0..n_windows-1`) in `plan_backtest` has training end `T - h - (n_windows - 1 - j) * step_size`.
 
@@ -90,7 +90,7 @@ Structured exception `SeriesPlanError(ValueError)` exposes stable `.code` and `.
 
 ## Current Limitations
 
-- Supports only the eleven canonical frequencies listed above (`1` / `"1"`, `"D"`, `"h"`, `"ME"`, and uppercase `"W-MON"`..`"W-SUN"`); other aliases such as `"W"`, lowercase anchors, or multiplied frequencies are not supported.
+- Supports only the twelve canonical frequencies listed above (`1` / `"1"`, `"D"`, `"h"`, `"ME"`, `"QE"`, and uppercase `"W-MON"`..`"W-SUN"`); other aliases such as `"W"`, `"Q"`, `"QS"`, `"QE-DEC"`, `"Q-DEC"`, lowercase anchors, or multiplied frequencies are not supported. `PeriodIndex` and fiscal-quarter aliases are not accepted.
 - Backtesting supports only expanding windows anchored backward from each entity's end; shared business cutoffs and rolling windows are not included.
 - `plan_backtest` guarantees only at least 1 training point per window; callers must compare `EntityBacktestPlan.min_train_len` against model-specific requirements.
 - Does not check non-finite or out-of-`±2^53` observation values, mixed entity-key types, or model insufficient-history codes (those belong to the higher-level table API).

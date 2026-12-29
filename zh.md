@@ -18,7 +18,7 @@ result = bf.forecast(sales, h=7, levels=[90])
 print(result.head())
 ```
 
-返回一张包含 `unique_id, ds, forecast, lower_90, upper_90, model` 的表（不需要区间可省略 `levels`，可直接 `result.to_csv("forecast.csv", index=False)` 保存）。换用本地三列 CSV（`unique_id,ds,y`）只需写 `bf.forecast("sales.csv", h=7)`；装好两个可选原生包后，可传 `mode="accurate"` 纳入 `AutoETS` 和 `AutoARIMA`。数据要求、频率与模式细节见[使用手册](GUIDE.md)。
+返回一张包含 `unique_id, ds, forecast, lower_90, upper_90, model` 的表（不需要区间可省略 `levels`，可直接 `result.to_csv("forecast.csv", index=False)` 保存）。换用本地三列 CSV（`unique_id,ds,y`）只需写 `bf.forecast("sales.csv", h=7)`；装好 `batchforecast-models` 后，可传 `mode="accurate"` 纳入 `AutoETS` 和 `AutoARIMA`。数据要求、频率与模式细节见[使用手册](GUIDE.md)。
 
 ### 专业入口：自选模型与评分规则
 
@@ -38,28 +38,38 @@ print(weekly.summary)
 
 ## 安装
 
-在标准 CPython 3.12–3.14 的全新虚拟环境中运行：
+在标准 CPython 3.12–3.14 的全新虚拟环境中，注意直接从 PyPI 安装拿到的是**历史已发布的 `v0.5.1` 版本**，**并非**当前六包开发树：
 
 ```bash
+# 从 PyPI 安装历史已发 v0.5.1（非当前开发树）
 python -m pip install batchforecast
 ```
 
 <details>
-<summary>同时安装 AutoETS 与 AutoARIMA（Linux x86-64）</summary>
+<summary>当前开发树（未发布的本地 wheel：五包基础或六包完整）</summary>
 
-需要 glibc 2.34+ 和兼容的 C++ 运行库（`GLIBCXX_3.4.29`）。使用以下命令即可安装基础版和两个预编译原生模型，无需编译器：
+当前六包开发树（内部同号 `0.5.1`，**尚未发布至 PyPI**）将三个可选原生模型合并为 `batchforecast-models`（命名空间 `batchforecast_models.{ets,arima,theta}`）。请从只含**一套**目标平台/CPython 版本的干净 `./wheels` 目录直接传入本地 `.whl` 文件路径（不要用 `--find-links`：pip 不会优先本地目录，仍可能选中 PyPI 同号主包或基础包）；三方依赖仍可联网获取：
 
 ```bash
-python -m pip install --only-binary=:all: "batchforecast[ets,arima]"
+# 完整安装（POSIX shell 会展开单个模型 wheel；PowerShell、cmd 或目录含多版本轮时请手动列出精确文件名）
+python -m pip install --only-binary=:all: \
+  ./wheels/batchforecast-0.5.1-py3-none-any.whl \
+  ./wheels/batchforecast_series_plan-0.5.1-py3-none-any.whl \
+  ./wheels/batchforecast_baselines-0.5.1-py3-none-any.whl \
+  ./wheels/batchforecast_calibration-0.5.1-py3-none-any.whl \
+  ./wheels/batchforecast_eval-0.5.1-py3-none-any.whl \
+  ./wheels/batchforecast_models-0.5.1-*.whl
 ```
+
+去掉最后一行 `batchforecast_models` 文件即为五包纯 Python 基础安装。兼容别名 `batchforecast[ets]`、`batchforecast[arima]`、`batchforecast[theta]` 均会安装完整的 `batchforecast-models==0.5.1`（不再依赖旧分包）。验证命令与源码构建见[安装指南](docs/install.md)。
 
 </details>
 
-也可以从 PyPI 按需单独安装任意独立模块（例如 `python -m pip install batchforecast-baselines`）。其他平台的原生模型需要[源码编译](docs/install.md)，或从 GitHub Releases 下载 [0.5.1 安装包](https://github.com/vanyoudoor/batchforecast/releases/download/v0.5.1/BatchForecast-0.5.1-wheels.zip)。Intel Mac 安装 AutoARIMA 前请先读[平台说明](docs/compatibility.md)。
+历史 `v0.5.1` 的纯 Python 基础模块也可从 PyPI 单独安装（例如 `python -m pip install batchforecast-baselines`）。`batchforecast-models` 源码编译（需 C++20 与 `EIGEN_INCLUDE_DIR`）及历史已发 `v0.5.1` 归档包说明见[安装指南](docs/install.md)。Intel Mac 安装 AutoARIMA 前请先读[平台说明](docs/compatibility.md)。
 
 ## 为什么选择 BatchForecast？
 
-BatchForecast 是源自 [StatsForecast](https://github.com/Nixtla/statsforecast) 的独立项目。五个基础包仅依赖 Python/NumPy/pandas，不依赖 StatsForecast；`AutoETS` 与 `AutoARIMA` 作为独立可选包按需安装。
+BatchForecast 是源自 [StatsForecast](https://github.com/Nixtla/statsforecast) 的独立项目。五个基础包仅依赖 Python/NumPy/pandas，不依赖 StatsForecast；`AutoETS`、`AutoARIMA` 与 `AutoTheta` 统一放入可选包 `batchforecast-models`（当前开发树，尚未发布）。
 
 你可以用它跑通从回测、逐序列选模到批量预测的完整流程，也可以只取其中某个独立模块接入已有项目。
 
@@ -317,8 +327,7 @@ A 失败后旧缓存随即移除，该批只返回 B；补回缺失的一周后 
 | [`batchforecast_eval`](packages/ts_eval/README.md) | 独立模块（`base`） | 预测与真实值对齐打分，自动选出最优模型 | 仅标准库 |
 | [`batchforecast_calibration`](packages/ts_calibration/README.md) | 独立模块（`base`） | 用历史误差估算未来各步上下界 | 仅标准库 |
 | [`batchforecast_series_plan`](packages/series_plan/README.md) | 独立模块（`base`） | 检查时间轴连续性，生成未来网格与回测窗口 | NumPy |
-| [`batchforecast_ets`](packages/ts_ets/README.md) | 可选模块（`ets` extra） | 单序列 AutoETS 预测、原生区间与诊断 | NumPy、SciPy、statsmodels |
-| [`batchforecast_arima`](packages/ts_arima/README.md) | 可选模块（`arima` extra） | 单序列 AutoARIMA 预测、原生区间与诊断 | NumPy、SciPy、statsmodels、pandas、coreforecast |
+| [`batchforecast_models`](packages/models/README.md) | 可选模块（`models` extra；兼容别名 `ets`/`arima`/`theta`） | 独立的 `ets`（`AutoETS`）、`arima`（`AutoARIMA`）、`theta`（`AutoTheta`，仅点预测）子包 | NumPy、SciPy、statsmodels、pandas、coreforecast（依赖并集；仅 `arima` 直接导入 `pandas` 与 `coreforecast`） |
 
 ## 模型能力
 
@@ -328,8 +337,9 @@ A 失败后旧缓存随即移除，该批只返回 B；补回缺失的一周后 
 | `SeasonalNaive` | 固定周期重复（按周、按年等） | `base` | ✓ | ✓ |
 | `WindowAverage` | 短期波动大，近期均值更稳 | `base` | ✓ | — |
 | `CrostonClassic`, `CrostonSBA`, `TSB` | 多期为零的慢销/间歇需求 | `base` | ✓ | — |
-| `AutoETS` | 自动选择误差/趋势/季节结构 | `ets` extra | ✓ | ✓ |
-| `AutoARIMA` | 自动差分与逐步 AICc 选阶 ARIMA | `arima` extra | ✓ | ✓ |
+| `AutoETS` | 自动选择误差/趋势/季节结构 | `models` extra | ✓ | ✓ |
+| `AutoARIMA` | 自动差分与逐步 AICc 选阶 ARIMA | `models` extra | ✓ | ✓ |
+| `AutoTheta` | 自动 Theta 点预测（仅通过 `Forecaster` 显式启用） | `models` extra | ✓ | — |
 
 未自带原生区间的模型，可在表格接口中传 `levels=[90], calibration_windows=2`，用历史误差按步估算上下界。
 

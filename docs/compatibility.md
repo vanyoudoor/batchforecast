@@ -1,15 +1,15 @@
 # Platform checks
 
-This is the test matrix, not a record of completed checks for every build. The 0.5.1 prebuilt native wheels target Linux x86-64, glibc 2.34 or newer and standard CPython 3.12–3.14 only. Use a matching interpreter and a compatible C++ runtime. See the [installation guide](install.md).
+This is the test matrix, not a record of completed checks for every build. The historical published `0.5.1` prebuilt native wheels target Linux x86-64, glibc 2.34 or newer and standard CPython 3.12–3.14 only (legacy per-model packages). The current development tree consolidates `AutoETS`, `AutoARIMA`, and `AutoTheta` into `batchforecast-models` (not yet published). Use a matching interpreter and a compatible C++ runtime. See the [installation guide](install.md).
 
 Run **Native compatibility** in GitHub Actions manually. Select a runner
 and a standard CPython version. The `all` platform option covers Ubuntu,
 Windows and Apple Silicon. Select `macos-15-intel` separately for an
 optional diagnostic; Intel Mac is not a release requirement or supported
-target. The workflow builds the seven local wheels from source distributions and runs the tests in four clean
-environments: base, ETS only, ARIMA only, and both. Tests import the
-installed packages, not the checkout. The job checks dependencies, native
-license files and examples, and prints dynamic library dependencies.
+target. The workflow builds the six local wheels from source distributions and runs the tests in two clean
+environments: `base` (five pure-Python packages) and `full` (all six packages including `batchforecast-models`). Tests import the
+installed packages, not the checkout. The job audits all three compiled extensions (`ets`, `arima`, `theta`), checks dependencies, native
+license files and examples, enforces zero skips in `full`, and prints dynamic library dependencies.
 It neither uploads nor publishes distributions.
 
 | Runner | Architecture | Standard CPython | Numerical environment |
@@ -60,4 +60,4 @@ same runner. It verifies the upstream conditional forecasts with statsmodels
 and compares order, terms, AICc, point forecasts and bounds. Static ARIMA
 regression tests use a fixed OpenBLAS kernel on capable Linux and Windows x64 runners. No such
 instruction-set setting is applied by the library. See the
-[reference procedure](../packages/ts_arima/tests/README.md).
+[reference procedure](../packages/models/tests/arima/README.md).

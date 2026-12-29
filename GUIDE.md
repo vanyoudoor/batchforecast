@@ -35,6 +35,7 @@ IDs like `001` and `NA` stay strings when the library reads the CSV. A DataFrame
 | Daily (default) | `"D"` | 7 days | 4 × h + 7 |
 | Hourly | `"h"` | 24 hours | 4 × h + 24 |
 | Month end | `"ME"` | 12 months | 4 × h + 12 |
+| Calendar quarter end | `"QE"` | None | 4 × h + 1 |
 | Weekly, anchored | `"W-MON"` through `"W-SUN"` | None | 4 × h + 1 |
 | Integer periods | `1` | None | 4 × h + 1 |
 
@@ -60,6 +61,7 @@ This reproduces the first table. The configuration keeps no fitted state. Each m
 | Compare future paths without a contest | `fc.forecast(sales, h=7)` | `.candidates` |
 | Evaluate past forecasts only | `fc.backtest(sales, h=7)` | `.history`, `.scores` |
 | Select per store and predict | `fc.select(sales, h=7)` | `.forecast`, `.summary` plus the tables above |
+| Average all candidates without refitting | `daily.combine()` | Point forecasts and scores, not interval bounds |
 | Process full replacement snapshots | `fc.session(h=7).update(sales)` | Same as selection, plus `.cache_report` |
 
 A direct forecast does **not** choose a winner. Candidate tables have one row per store, time and model. History also identifies the cutoff and actual value: do not drop the cutoff when windows overlap. You can assign names with a mapping, e.g. `models={"week": SeasonalNaive(7), "fortnight": SeasonalNaive(14)}`.
@@ -112,11 +114,13 @@ assert again.cache_report.reused == ("A", "B", "C")
 
 Missing a whole store rejects the batch without replacing its cache. A missing day within a store is different: the session isolates that store and evicts its previous result. Read `.status` and `.failures` before publishing. Never combine a stale forecast with fresh predictions. For a single stateless run, `fc.select(..., errors="isolate")` also isolates eligible per-store errors; ordinary calls stop on error.
 
-Send **all** rows on every update, not just edits. The session is in memory, not a disk cache. Start a new session when the required closing date changes. [updates.py](examples/updates.py) demonstrates rejection, reuse, a broken history and repair.
+Send **all** rows to `update`, not just edits. After a healthy update, use `session.patch` for partial changes (`append`, `correct`, `add`, `remove`). An omitted store is unchanged in a patch. A rejected patch leaves the previous snapshot intact.
+
+The session is in memory, not a disk cache. A cutoff fixed at session creation cannot be overridden. For rolling dates, leave it unset at creation and pass `expected_cutoff` on each call instead. The same rule applies to `expected_ids`. For eligible one-step point forecasts, appending one period can reuse overlapping windows; see the [session rules](docs/api.md). [updates.py](examples/updates.py) demonstrates rejection, reuse, a broken history and repair.
 
 ## 6. Optional: fit automatic models
 
-With **both** native packages installed, use `bf.forecast(data, h=7, mode="accurate")` to add AutoETS and AutoARIMA. The cycle is the one in section 1 (period 1 where no cycle is listed). This costs more and may need longer histories. It is a larger search, not a guarantee of lower error. To inspect individual fits:
+With `batchforecast-models` installed (local development build via `batchforecast[models]`; see [installation notes](docs/install.md)), use `bf.forecast(data, h=7, mode="accurate")` to add AutoETS and AutoARIMA (`AutoTheta` is explicit-only via `Forecaster` and has no native intervals). The cycle is the one in section 1 (period 1 where no cycle is listed). This costs more and may need longer histories. It is a larger search, not a guarantee of lower error. To inspect individual fits:
 
 ```python
 from batchforecast.models import AutoARIMA, AutoETS

@@ -1,5 +1,23 @@
 # Release notes
 
+## Unreleased
+
+These changes are available from the [source tree](docs/install.md), not
+the published 0.5.1 wheels. Use a fresh environment for local builds.
+
+- Apply atomic session patches for new observations, corrections, additions
+  and removals. Set a roster and cutoff per call or keep them fixed.
+- Reuse overlapping prediction windows on eligible one-step updates.
+  Inspect `cache_report.reused_windows` separately from whole-series hits.
+- Support calendar quarter ends (`QE`) and equal-weight point forecasts
+  with `Selection.combine()` without refitting.
+- Add explicit AutoTheta point forecasts and optimize AutoARIMA fitting.
+- Consolidate optional native models in `batchforecast-models`. The
+  `models` extra and compatibility aliases `ets`, `arima` and `theta`
+  all install the full optional distribution. Import model classes from
+  `batchforecast.models`; instances from the old distributions are not
+  accepted. The five-package base install remains independent.
+
 ## 0.5.1
 
 Compatibility release across all seven distributions so BatchForecast installs

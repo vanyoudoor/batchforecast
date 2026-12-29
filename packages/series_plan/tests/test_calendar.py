@@ -314,3 +314,281 @@ def test_weekly_ns_span_over_292_years_and_cross_century_oracle():
     arr = np.array([d.isoformat() for d in weeks], dtype="datetime64[s]")
     out = make_future_times(arr[0], freq="W-MON", h=len(arr) - 1)
     np.testing.assert_array_equal(out, arr[1:])
+
+
+@pytest.mark.parametrize("unit", ["s", "ms", "us", "ns"])
+@pytest.mark.parametrize("dates", [
+    ["1969-12-31", "1970-03-31", "1970-06-30"],
+    ["1900-03-31", "1900-06-30", "1900-09-30"],
+    ["2023-12-31", "2024-03-31", "2024-06-30"],
+    ["2024-09-30", "2024-12-31", "2025-03-31"],
+    ["2099-12-31", "2100-03-31", "2100-06-30"],
+])
+def test_quarter_end_roundtrip_and_errors(unit, dates):
+    assert validate_freq("QE") == "QE"
+    times = np.array(dates, dtype=f"datetime64[{unit}]")
+    opposite = times.astype(times.dtype.newbyteorder("S"))
+    series = _prepare(opposite[::-1], "QE")
+    assert not series[0].times.flags.writeable
+    assert np.datetime_data(series[0].times.dtype) == np.datetime_data(times.dtype)
+    np.testing.assert_array_equal(series[0].times, times)
+    assert series[0].values.tolist() == [2, 1, 0]
+
+    plan, = plan_backtest(series, h=2, n_windows=1)
+    window, = plan.windows
+    forecast = make_future_times(window.cutoff, freq="QE", h=2)
+    assert forecast.dtype == times.dtype
+    np.testing.assert_array_equal(forecast, window.target_times)
+    np.testing.assert_array_equal(forecast, times[1:])
+
+    for bad, code in [(opposite[[2, 0]], "missing_time"), (opposite[[1, 1]], "duplicate_time")]:
+        with pytest.raises(SeriesPlanError) as e:
+            _prepare(bad, "QE")
+        assert e.value.code == code
+        assert e.value.context == {"entity_id": "a", "time": times[1]}
+        assert e.value.context["time"].dtype == times.dtype
+
+    # Reject NaT, +1 tick after midnight, -1 tick before midnight, day before, and day after.
+    bads = [
+        np.datetime64("NaT", unit),
+        times[1] + np.timedelta64(1, unit),
+        times[0] - np.timedelta64(1, unit),
+        times[1] - np.timedelta64(1, "D"),
+        times[1] + np.timedelta64(1, "D"),
+    ]
+    for bad in bads:
+        with pytest.raises(SeriesPlanError) as e:
+            _prepare([times[0], bad], "QE")
+        assert e.value.code == "invalid_data"
+        assert e.value.context == {"field": "times", "position": 1}
+        with pytest.raises(SeriesPlanError) as e:
+            validate_last_time(bad, freq="QE")
+        assert e.value.context == {"field": "last_time"}
+
+
+@pytest.mark.parametrize("unit,first,penultimate,last", [
+    ("s", "0001-03-31", "9999-09-30", "9999-12-31"),
+    ("ms", "0001-03-31", "9999-09-30", "9999-12-31"),
+    ("us", "0001-03-31", "9999-09-30", "9999-12-31"),
+    ("ns", "1677-09-30", "2261-12-31", "2262-03-31"),
+])
+def test_quarter_end_boundaries_and_overflow(unit, first, penultimate, last):
+    early, prev, end = (np.datetime64(d, unit) for d in (first, penultimate, last))
+    assert validate_last_time(early, freq="QE") == early
+    assert validate_last_time(end, freq="QE") == end
+    assert make_future_times(prev, freq="QE", h=1)[0] == end
+    series = _prepare([prev, end], "QE")
+    assert plan_backtest(series, h=1, n_windows=1)[0].windows[0].cutoff == prev
+    with pytest.raises(SeriesPlanError) as exc:
+        plan_future(series, freq="QE", h=1)
+    assert exc.value.code == "time_overflow"
+    assert exc.value.context == {"entity_id": "a", "last_time": end}
+    for h in [2, 10**5000]:
+        with pytest.raises(SeriesPlanError) as exc:
+            make_future_times(prev, freq="QE", h=h)
+        assert exc.value.code == "time_overflow"
+        assert exc.value.context == {"last_time": prev}
+    with pytest.raises(SeriesPlanError) as exc:
+        _prepare([early, end], "QE")
+    assert exc.value.code == "missing_time"
+    assert exc.value.context["time"] == make_future_times(early, freq="QE", h=1)[0]
+    assert exc.value.context["time"].dtype == early.dtype
+
+
+def test_quarter_end_max_spans_and_cross_century_oracle():
+    # Full ns span: 1677-09-30 to 2262-03-31 is 2338 quarters (>292y, exceeds int64 ns step).
+    ns_start = np.datetime64("1677-09-30", "ns")
+    ns_end = np.datetime64("2262-03-31", "ns")
+    ns_span = (2262 - 1677) * 4 - 2
+    assert ns_span * 91 * 86_400_000_000_000 > (1 << 63) - 1
+    ns_future = make_future_times(ns_start, freq="QE", h=ns_span)
+    assert ns_future.dtype == np.dtype("datetime64[ns]")
+    assert ns_future[0] == np.datetime64("1677-12-31", "ns")
+    assert ns_future[-1] == ns_end
+    with pytest.raises(SeriesPlanError) as exc:
+        make_future_times(ns_start, freq="QE", h=ns_span + 1)
+    assert exc.value.code == "time_overflow"
+
+    # Full Gregorian s span: 0001-03-31 to 9999-12-31 is 39995 quarters.
+    s_start = np.datetime64("0001-03-31", "s")
+    s_end = np.datetime64("9999-12-31", "s")
+    s_span = (9999 - 1) * 4 + 3
+    s_future = make_future_times(s_start, freq="QE", h=s_span)
+    assert s_future.dtype == np.dtype("datetime64[s]")
+    assert s_future[0] == np.datetime64("0001-06-30", "s")
+    assert s_future[-1] == s_end
+    with pytest.raises(SeriesPlanError) as exc:
+        make_future_times(s_start, freq="QE", h=s_span + 1)
+    assert exc.value.code == "time_overflow"
+
+    # Cross-century oracle (non-leap 1900/2100, leap 2000) across full prepared history.
+    ends = np.array([
+        datetime(year, month, monthrange(year, month)[1])
+        for year in range(1899, 2101) for month in (3, 6, 9, 12)
+    ], dtype="datetime64[s]")
+    future = make_future_times(ends[0], freq="QE", h=len(ends) - 1)
+    np.testing.assert_array_equal(future, ends[1:])
+
+    # Full history prepare_series and overlapping backtest windows crossing 2099->2100.
+    full = _prepare(ends, "QE")
+    np.testing.assert_array_equal(full[0].times, ends)
+    history = ends[-6:]  # 2099-09-30 .. 2100-12-31
+    series = _prepare(history, "QE")
+    plan, = plan_backtest(series, h=3, n_windows=2, step_size=2)
+    assert plan.min_train_len == 1
+    first, second = plan.windows
+    for window, start, stop in [(first, 1, 4), (second, 3, 6)]:
+        assert (window.train_end, window.target_start, window.target_end) == (start, start, stop)
+        assert window.cutoff == history[start - 1]
+        np.testing.assert_array_equal(window.target_times, history[start:stop])
+    assert first.target_times[-1] == second.target_times[0] == np.datetime64("2100-06-30", "s")
+
+
+def test_quarter_end_rejects_invalid_freq_and_wrong_input():
+    for bad_freq in (
+        "Q", "q", "qe", "Qe", "QE-DEC", "QE-MAR", "QE-JUN", "QE-SEP",
+        "QS", "QS-JAN", "Q-DEC", "1QE", "2QE", "QE ", " QE", "quarterly",
+    ):
+        with pytest.raises(SeriesPlanError) as exc:
+            validate_freq(bad_freq)
+        assert exc.value.code == "invalid_option"
+        assert exc.value.context == {"parameter": "freq"}
+
+    for bad in [
+        np.datetime64("0000-12-31", "s"),
+        np.datetime64("10000-03-31", "us"),
+        np.datetime64("2024-03-31", "D"),
+        np.datetime64("2024-03-31", "2s"),
+        np.datetime64("2024-03", "M"),
+        "2024Q1",
+        datetime(2024, 3, 31, tzinfo=timezone.utc),
+        datetime(2024, 3, 31),
+        date(2024, 3, 31),
+        "2024-03-31",
+    ]:
+        with pytest.raises(SeriesPlanError) as exc:
+            _prepare([bad], "QE")
+        assert exc.value.code == "invalid_data"
+        with pytest.raises(SeriesPlanError) as exc:
+            make_future_times(bad, freq="QE", h=1)
+        assert exc.value.code == "invalid_data"
+        assert exc.value.context == {"field": "last_time"}
+
+    # All 8 non-quarter month-ends in a leap year plus non-midnight/off-anchor dates.
+    anchor = np.datetime64("2024-03-31", "s")
+    for non_qe in (
+        "2024-01-31", "2024-02-29", "2024-04-30", "2024-05-31",
+        "2024-07-31", "2024-08-31", "2024-10-31", "2024-11-30",
+        "2024-03-30", "2024-04-01", "2024-03-31T01", "2024-03-31T00:00:01",
+    ):
+        bad = np.datetime64(non_qe, "s")
+        with pytest.raises(SeriesPlanError) as exc:
+            _prepare([anchor, bad], "QE")
+        assert exc.value.code == "invalid_data"
+        assert exc.value.context == {"field": "times", "position": 1}
+        with pytest.raises(SeriesPlanError) as exc:
+            validate_last_time(bad, freq="QE")
+        assert exc.value.code == "invalid_data"
+        assert exc.value.context == {"field": "last_time"}
+
+    # Mixed units rejected.
+    with pytest.raises(SeriesPlanError) as exc:
+        _prepare([np.datetime64("2024-03-31", "s"), np.datetime64("2024-06-30", "ns")], "QE")
+    assert exc.value.code == "invalid_data"
+
+    # Integer times rejected with freq=1 hint; QE datetime64 rejected for freq=1 with 'QE' hint.
+    with pytest.raises(SeriesPlanError) as int_exc:
+        prepare_series(["A", "A"], np.array([1, 2], dtype=np.int64), [1.0, 2.0], freq="QE")
+    assert int_exc.value.code == "invalid_data"
+    assert "freq=1" in str(int_exc.value)
+
+    with pytest.raises(SeriesPlanError) as dt_exc:
+        prepare_series(
+            ["A", "A"],
+            np.array(["2024-03-31", "2024-06-30"], dtype="datetime64[us]"),
+            [1.0, 2.0],
+            freq=1,
+        )
+    assert dt_exc.value.code == "invalid_data"
+    assert "'QE'" in str(dt_exc.value)
+
+    with pytest.raises(SeriesPlanError) as last_dt_exc:
+        validate_last_time(np.datetime64("2024-03-31", "s"), freq=1)
+    assert last_dt_exc.value.code == "invalid_data"
+    assert "'QE'" in str(last_dt_exc.value)
+
+
+def test_quarter_end_multi_entity_and_matches_integer_planning():
+    # Interleaved, unsorted entities with distinct lengths and year/leap-year crossings.
+    t_a = ["2023-06-30", "2023-09-30", "2023-12-31", "2024-03-31", "2024-06-30", "2024-09-30"]
+    v_a = [10.0, 11.0, 12.0, 13.0, 14.0, 15.0]
+    t_b = ["2022-12-31", "2023-03-31", "2023-06-30", "2023-09-30", "2023-12-31", "2024-03-31", "2024-06-30", "2024-09-30"]
+    v_b = [20.0, 21.0, 22.0, 23.0, 24.0, 25.0, 26.0, 27.0]
+    t_c = ["2024-09-30", "2024-12-31", "2025-03-31", "2025-06-30", "2025-09-30"]
+    v_c = [30.0, 31.0, 32.0, 33.0, 34.0]
+
+    raw_rows = (
+        [("B", t_b[i], i + 1, v_b[i]) for i in [5, 0, 7, 2, 4, 1, 6, 3]]
+        + [("A", t_a[i], i + 1, v_a[i]) for i in [4, 1, 5, 0, 3, 2]]
+        + [("C", t_c[i], i + 1, v_c[i]) for i in [2, 4, 0, 3, 1]]
+    )
+    ids = [r[0] for r in raw_rows]
+    # Homogeneous list of np.datetime64 scalars exercises the sequence input path too.
+    q_times = [np.datetime64(r[1], "us") for r in raw_rows]
+    i_times = [r[2] for r in raw_rows]
+    vals = [r[3] for r in raw_rows]
+
+    q_prepared = prepare_series(ids, q_times, vals, freq="QE")
+    i_prepared = prepare_series(ids, i_times, vals, freq=1)
+    assert [s.entity_id for s in q_prepared] == ["A", "B", "C"]
+    for qs, is_, exp_dates in zip(q_prepared, i_prepared, [t_a, t_b, t_c]):
+        assert not qs.times.flags.writeable and not qs.values.flags.writeable
+        assert qs.times.dtype == np.dtype("datetime64[us]")
+        np.testing.assert_array_equal(qs.times, np.array(exp_dates, dtype="datetime64[us]"))
+        np.testing.assert_array_equal(qs.values, is_.values)
+
+    q_horizons = plan_future(q_prepared, freq="QE", h=2)
+    assert [h.entity_id for h in q_horizons] == ["A", "B", "C"]
+    for h in q_horizons:
+        assert not h.future_times.flags.writeable
+        assert h.future_times.dtype == np.dtype("datetime64[us]")
+    np.testing.assert_array_equal(
+        q_horizons[0].future_times, np.array(["2024-12-31", "2025-03-31"], dtype="datetime64[us]")
+    )
+    np.testing.assert_array_equal(
+        q_horizons[1].future_times, np.array(["2024-12-31", "2025-03-31"], dtype="datetime64[us]")
+    )
+    np.testing.assert_array_equal(
+        q_horizons[2].future_times, np.array(["2025-12-31", "2026-03-31"], dtype="datetime64[us]")
+    )
+
+    q_plans = plan_backtest(q_prepared, h=2, n_windows=2, step_size=1)
+    i_plans = plan_backtest(i_prepared, h=2, n_windows=2, step_size=1)
+    for qp, ip, qs, is_ in zip(q_plans, i_plans, q_prepared, i_prepared):
+        assert qp.entity_id == ip.entity_id
+        assert qp.min_train_len == ip.min_train_len
+        assert len(qp.windows) == len(ip.windows)
+        for qw, iw in zip(qp.windows, ip.windows):
+            assert (qw.train_end, qw.target_start, qw.target_end) == (
+                iw.train_end, iw.target_start, iw.target_end
+            )
+            assert qw.cutoff == qs.times[qw.train_end - 1]
+            assert not qw.target_times.flags.writeable
+            np.testing.assert_array_equal(qw.target_times, qs.times[qw.target_start:qw.target_end])
+            np.testing.assert_array_equal(qs.values[:qw.train_end], is_.values[:iw.train_end])
+            np.testing.assert_array_equal(
+                qs.values[qw.target_start:qw.target_end],
+                is_.values[iw.target_start:iw.target_end],
+            )
+
+    # All-or-nothing overflow check across multiple entities: entity B hits ns max.
+    edge_series = prepare_series(
+        ["A", "B"],
+        np.array(["2024-03-31", "2262-03-31"], dtype="datetime64[ns]"),
+        [1.0, 2.0],
+        freq="QE",
+    )
+    with pytest.raises(SeriesPlanError) as exc:
+        plan_future(edge_series, freq="QE", h=1)
+    assert exc.value.code == "time_overflow"
+    assert exc.value.context == {"entity_id": "B", "last_time": np.datetime64("2262-03-31", "ns")}

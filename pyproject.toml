@@ -20,11 +20,17 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+models = [
+    "batchforecast-models==0.5.1",
+]
 ets = [
-    "batchforecast-ets==0.5.1",
+    "batchforecast-models==0.5.1",
 ]
 arima = [
-    "batchforecast-arima==0.5.1",
+    "batchforecast-models==0.5.1",
+]
+theta = [
+    "batchforecast-models==0.5.1",
 ]
 
 [project.urls]

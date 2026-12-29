@@ -1,6 +1,8 @@
-"""Built-in baseline models and lazy optional AutoETS / AutoARIMA exports."""
+"""Built-in baseline models and lazy optional AutoETS / AutoARIMA / AutoTheta exports."""
 
 from __future__ import annotations
+
+import sys
 
 from batchforecast_baselines import (
     CrostonClassic,
@@ -21,9 +23,16 @@ __all__ = [
 ]
 
 _OPTIONAL_PACKAGES = {
-    "AutoARIMA": ("batchforecast_arima", "batchforecast-arima", "arima"),
-    "AutoETS": ("batchforecast_ets", "batchforecast-ets", "ets"),
+    "AutoARIMA": ("batchforecast_models.arima", "batchforecast-models", "models"),
+    "AutoETS": ("batchforecast_models.ets", "batchforecast-models", "models"),
+    "AutoTheta": ("batchforecast_models.theta", "batchforecast-models", "models"),
 }
+
+
+def _is_missing_optional_package(exc: ModuleNotFoundError, module_name: str) -> bool:
+    return exc.name == "batchforecast_models" or (
+        exc.name == module_name and sys.modules.get("batchforecast_models", False) is None
+    )
 
 
 def _import_optional(name: str):
@@ -31,7 +40,7 @@ def _import_optional(name: str):
     try:
         module = __import__(module_name, fromlist=[name])
     except ModuleNotFoundError as exc:
-        if exc.name == module_name:
+        if _is_missing_optional_package(exc, module_name):
             raise ImportError(
                 f"{name} requires optional package {dist_name}; install it with "
                 f"`batchforecast[{extra}]` from a matching package index or wheel directory; see the installation guide."

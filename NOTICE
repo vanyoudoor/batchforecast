@@ -6,19 +6,18 @@ The five base distributions (version 0.5.1) contain only:
   - batchforecast-eval
 
 These five base distributions do not include Nixtla/statsforecast source files,
-optional native extension packages (AutoARIMA / AutoETS), or Eigen headers.
+optional native extension packages (AutoETS / AutoARIMA / AutoTheta), or Eigen
+headers.
 
 Distinction between the root repository source tree and the five base distributions:
-This repository source tree also contains two separate optional native extension
-packages, neither of which is included in the five base distributions:
-  - packages/ts_ets (batchforecast-ets==0.5.1, optional `ets` extra in
-    pyproject.toml). See packages/ts_ets/NOTICE.md,
-    packages/ts_ets/LICENSE, and packages/ts_ets/licenses/ for its provenance,
-    modified portions of Nixtla/statsforecast, Eigen 3.4.1 (-DEIGEN_MPL2_ONLY),
-    and pybind11 3.1.0 notices.
-  - packages/ts_arima (batchforecast-arima==0.5.1, optional `arima` extra in
-    pyproject.toml). See packages/ts_arima/NOTICE.md,
-    packages/ts_arima/LICENSE, and packages/ts_arima/licenses/ for its provenance,
+This repository source tree also contains one separate optional native extension
+package, which is not included in the five base distributions:
+  - packages/models (batchforecast-models==0.5.1, primary `models` extra in
+    pyproject.toml; compatibility aliases `ets`, `arima`, and `theta` resolve
+    to the same full package). Provides three independent subpackages:
+    batchforecast_models.ets (AutoETS), batchforecast_models.arima (AutoARIMA),
+    and batchforecast_models.theta (AutoTheta). See packages/models/NOTICE.md,
+    packages/models/LICENSE, and packages/models/licenses/ for its provenance,
     modified portions of Nixtla/statsforecast, Eigen 3.4.1 (-DEIGEN_MPL2_ONLY),
     pybind11 3.1.0 (including header-level notices), and external runtime
     dependencies (including pandas and coreforecast).

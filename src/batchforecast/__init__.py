@@ -16,6 +16,7 @@ from .models import (
     SeasonalNaive as _SeasonalNaive,
     _OPTIONAL_PACKAGES,
     _import_optional,
+    _is_missing_optional_package,
 )
 
 __all__ = ["forecast"]
@@ -29,23 +30,23 @@ _DEFAULT_SEASON_LENGTH = {
 
 def _load_accurate_models() -> tuple[_Any, _Any]:
     loaded: dict[str, _Any] = {}
-    missing: list[tuple[str, str, str]] = []
+    missing: list[str] = []
     for name in ("AutoETS", "AutoARIMA"):
         try:
             loaded[name] = _import_optional(name)
         except ImportError as exc:
             # Propagate broken optional installs / missing transitive deps verbatim.
-            if isinstance(exc.__cause__, ModuleNotFoundError) and exc.__cause__.name == _OPTIONAL_PACKAGES[name][0]:
-                missing.append((name, _OPTIONAL_PACKAGES[name][1], _OPTIONAL_PACKAGES[name][2]))
+            if isinstance(exc.__cause__, ModuleNotFoundError) and _is_missing_optional_package(
+                exc.__cause__, _OPTIONAL_PACKAGES[name][0]
+            ):
+                missing.append(name)
             else:
                 raise
     if missing:
-        names = ", ".join(m[0] for m in missing)
-        dists = " and ".join(m[1] for m in missing)
-        extras = ",".join(m[2] for m in missing)
+        names = ", ".join(missing)
         raise ImportError(
-            f"mode='accurate' requires {names} from optional package(s) {dists}; "
-            f"install with `batchforecast[{extras}]` from a matching package index or wheel directory; see the installation guide."
+            f"mode='accurate' requires {names} from optional package batchforecast-models; "
+            "install with `batchforecast[models]` from a matching package index or wheel directory; see the installation guide."
         )
     return loaded["AutoETS"], loaded["AutoARIMA"]
 
@@ -67,7 +68,7 @@ def forecast(
         ``unique_id``, ``ds``, ``y``.
     h : int
         Positive forecast horizon.
-    freq : 1, "1", or {"D", "h", "ME", "W-MON".."W-SUN"}, default "D"
+    freq : 1, "1", or {"D", "h", "ME", "QE", "W-MON".."W-SUN"}, default "D"
         Explicit observation frequency (never inferred).
     levels : sequence of int, optional
         Distinct nominal interval percentages in 1..99 (native intervals).
@@ -75,10 +76,10 @@ def forecast(
     mode : {"fast", "accurate"}, default "fast"
         - ``"fast"``: ``[Naive(), SeasonalNaive(p)]`` when ``freq`` has a preset
           season length (``"D": 7``, ``"h": 24``, ``"ME": 12``), or ``[Naive()]``
-          for ``"W-*"`` and integer periods (``1`` / ``"1"``).
+          for ``"QE"``, ``"W-*"``, and integer periods (``1`` / ``"1"``).
         - ``"accurate"``: appends ``AutoETS(p)`` and ``AutoARIMA(p)`` (using
-          ``p=1`` when ``freq`` has no preset season length). Requires both
-          ``batchforecast-ets`` and ``batchforecast-arima``; never falls back.
+          ``p=1`` when ``freq`` has no preset season length). Requires
+          ``batchforecast-models`` (install with ``batchforecast[models]``); never falls back.
 
     Returns
     -------

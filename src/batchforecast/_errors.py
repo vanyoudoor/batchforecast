@@ -97,7 +97,7 @@ def _build_hint(code: str, stage: str, ctx: dict[str, Any], detail: str) -> str:
             if "integer periods are not calendar dates" in detail.lower():
                 return ""
             return (
-                "Use freq=1 or '1' for integer periods, or 'D', 'h', 'ME', "
+                "Use freq=1 or '1' for integer periods, or 'D', 'h', 'ME', 'QE', "
                 "'W-MON'..'W-SUN' for timezone-naive calendar dates."
             )
         if param == "models":
@@ -134,17 +134,25 @@ def _build_hint(code: str, stage: str, ctx: dict[str, Any], detail: str) -> str:
         if param == "errors":
             return "Use errors='raise' or 'isolate'."
         if param == "expected_cutoff":
+            if "fixed" in detail.lower():
+                return "Omit expected_cutoff or pass the same value configured on the session."
             return (
                 "Pass an int for freq=1, or a timezone-naive pd.Timestamp matching "
                 "the freq anchor for calendar frequencies."
             )
         if param == "expected_ids":
+            if "fixed" in detail.lower():
+                return "Omit expected_ids or pass the same ID set configured on the session."
             return (
                 "Pass a non-empty 1D sequence of unique non-empty strings or int64 "
                 "integers (no mixed types or booleans)."
             )
         if param in ("h", "windows", "step"):
             return f"Pass a positive integer for {param}."
+        if param == "patch":
+            return "Pass at least one of append, correct, add, or remove to session.patch()."
+        if param == "remove":
+            return "Pass a non-empty 1D sequence of unique existing entity IDs matching the session ID type."
         if param == "path":
             return "Pass a local CSV path as str or pathlib.Path (supports '~')."
         return f"Check option {_clean_text(param, 40)!r} and retry."
@@ -158,14 +166,14 @@ def _build_hint(code: str, stage: str, ctx: dict[str, Any], detail: str) -> str:
                 return ""
             if "calendar" in lower or "use freq=1" in lower or "csv" in lower:
                 return ""
-            if "midnight" in lower or "month-end" in lower or "whole hour" in lower:
+            if "midnight" in lower or "month-end" in lower or "quarter-end" in lower or "whole hour" in lower:
                 return (
                     "Align ds to the frequency anchor (midnight for 'D'/'W-*', "
-                    "month-end midnight for 'ME', whole hour for 'h')."
+                    "month-end midnight for 'ME', quarter-end midnight for 'QE', whole hour for 'h')."
                 )
             return (
                 "Check that ds matches freq (int64 for 1/'1', or timezone-naive "
-                "ISO/datetime64 anchor for 'D', 'h', 'ME', 'W-MON'..'W-SUN')."
+                "ISO/datetime64 anchor for 'D', 'h', 'ME', 'QE', 'W-MON'..'W-SUN')."
             )
         if field == "unique_id":
             return "Use non-empty IDs with consistent type (strings in CSV; strings or int64 in DataFrames)."
@@ -212,6 +220,10 @@ def _build_hint(code: str, stage: str, ctx: dict[str, Any], detail: str) -> str:
             f"Inspect source data and model suitability at stage {_clean_text(stage, 32)!r}, "
             "or pass errors='isolate' to Forecaster.select."
         )
+    if code == "session_not_ready":
+        return "Call session.update() with a complete healthy snapshot (status='ok') before calling session.patch()."
+    if code == "patch_conflict":
+        return "Fix the conflicting patch keys or entity IDs and resubmit the full patch transaction; the previous snapshot is unchanged."
     return ""
 
 

@@ -8,7 +8,7 @@ Forecast many time series from one table. Each series gets the model with the lo
 python -m pip install batchforecast
 ```
 
-To add both optional models on Linux x86-64 (glibc 2.34+ and a compatible C++ runtime), use `python -m pip install --only-binary=:all: "batchforecast[ets,arima]"`. For source builds, including other platforms, see the [installation guide](https://github.com/vanyoudoor/batchforecast/blob/main/docs/install.md).
+In the current development tree (unreleased; same internal version `0.5.1`), optional native models (`AutoETS`, `AutoARIMA`, `AutoTheta`) are consolidated into `batchforecast-models` (`batchforecast[models]`). Install all six matching local wheels in a fresh virtual environment, or see the [installation guide](https://github.com/vanyoudoor/batchforecast/blob/main/docs/install.md) for source builds and historical `v0.5.1` release notes. Do not mix local development wheels with same-version published wheels.
 
 ## One call
 

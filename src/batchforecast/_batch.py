@@ -29,9 +29,13 @@ from ._core import (
     _SelectionColumns,
     _SelectionOptions,
     _SelectionTables,
+    _can_reuse_windows,
     _cutoff_for_dtype,
+    _match_single_append_prefix,
     _select_prepared,
+    _select_prepared_reusing_windows,
     _selection_tables,
+    _time_at,
 )
 
 
@@ -147,11 +151,13 @@ def _run_batch_report(
 ) -> tuple[
     _BatchResult,
     _Snapshot,
-    tuple[tuple[str | int, ...], tuple[str | int, ...], tuple[str | int, ...]],
+    tuple[tuple[str | int, ...], tuple[str | int, ...], tuple[str | int, ...], int],
 ]:
     current: _Snapshot = {}
     reused: list[str | int] = []
     recomputed: list[str | int] = []
+    reused_windows = 0
+    can_reuse_windows = previous is not None and _can_reuse_windows(options)
     ids = _table_ids(df, options.expected_ids)
     ds, y = df["ds"], df["y"]
     # Run the same dtype checks without letting one bad value mask a schema error.
@@ -182,14 +188,31 @@ def _run_batch_report(
                 parts.append(_select_prepared(prepared, options, cutoff))
                 continue
 
+            # Check per-call/fixed cutoff before reusing a byte-identical cached entry.
             # Compare only after normal validation and chronological ordering.
             # Include the datetime unit and preserve signed zero; never hold input views.
             series, = prepared
+            if cutoff is not None:
+                actual = _time_at(series.times, -1)
+                if actual != cutoff:
+                    raise _CutoffMismatch(series.entity_id, actual, cutoff)
             data = (series.times.dtype.str, series.times.tobytes(), series.values.tobytes())
             entry = previous.get(uid)
             if entry is None or entry.data != data:
-                entry = _Success(data, _select_prepared(prepared, options, cutoff))
+                if (
+                    entry is not None
+                    and can_reuse_windows
+                    and _match_single_append_prefix(entry.data, data, series.times.dtype.itemsize)
+                ):
+                    selected, saved = _select_prepared_reusing_windows(
+                        series, options, cutoff, entry.result
+                    )
+                else:
+                    selected = _select_prepared(prepared, options, cutoff)
+                    saved = 0
+                entry = _Success(data, selected)
                 recomputed.append(uid)
+                reused_windows += saved
             else:
                 reused.append(uid)
             current[uid] = entry
@@ -221,8 +244,8 @@ def _run_batch_report(
             failures.append(EntityFailure(uid, exc.context["stage"], exc.code, reason, exc.context))
 
     if previous is None:
-        report = ((), (), ())
+        report = ((), (), (), 0)
     else:
         evicted = tuple(sorted(uid for uid in previous if uid not in current))
-        report = (tuple(reused), tuple(recomputed), evicted)
+        report = (tuple(reused), tuple(recomputed), evicted, reused_windows)
     return _BatchResult(_combine(parts, options), tuple(failures)), current, report

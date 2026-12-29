@@ -50,11 +50,11 @@ jobs:
       - name: Install fast isolated builder on Intel Mac
         if: matrix.os == 'macos-15-intel'
         run: "python -m pip install --only-binary=:all: uv==0.14.0"
-      - name: Build seven wheels via source distributions and audit native files
+      - name: Build six wheels via source distributions and audit native files
         env:
           TARGET_OS: ${{ matrix.os }}
         run: |
           python -m pip install --only-binary=:all: build
           python -I .github/scripts/compat.py build
-      - name: Test installed packages in four fresh environments
+      - name: Test installed packages in two fresh environments
         run: python -I .github/scripts/compat.py test

@@ -322,8 +322,8 @@ def test_id_types_extremes_switch_and_signed_zero():
 
 
 def test_cache_report_dual_optional_auto_ets_and_auto_arima(monkeypatch):
-    ets_mod = pytest.importorskip("batchforecast_ets")
-    arima_mod = pytest.importorskip("batchforecast_arima")
+    ets_mod = pytest.importorskip("batchforecast_models.ets")
+    arima_mod = pytest.importorskip("batchforecast_models.arima")
 
     calls: list[str] = []
     for label, mod in (("ets", ets_mod), ("arima", arima_mod)):

@@ -1,13 +1,13 @@
 # `batchforecast` API Reference
 
-Two-tier forecasting library for three-column panels (`unique_id`, `ds`, `y`), backed by the standalone packages `batchforecast_series_plan`, `batchforecast_baselines`, `batchforecast_calibration`, and `batchforecast_eval` (plus optional `batchforecast_ets` and `batchforecast_arima`).
+Two-tier forecasting library for three-column panels (`unique_id`, `ds`, `y`), backed by the standalone packages `batchforecast_series_plan`, `batchforecast_baselines`, `batchforecast_calibration`, and `batchforecast_eval` (plus optional `batchforecast-models` providing `batchforecast_models.ets`, `batchforecast_models.arima`, and `batchforecast_models.theta`).
 
 - **Top-level default entry point**: `from batchforecast import forecast` (`__all__ = ["forecast"]`).
-- **Advanced API**: `from batchforecast.pro import Forecaster, ForecastError, friendly_errors, Prediction, Evaluation, Selection, EntityFailure, CacheReport, LevelRank, CalibrationMeta`.
-- **Models**: `from batchforecast.models import Naive, SeasonalNaive, WindowAverage, CrostonClassic, CrostonSBA, TSB` (plus lazy optional `AutoETS`, `AutoARIMA`).
+- **Advanced API**: `from batchforecast.pro import Forecaster, ForecastError, friendly_errors, Prediction, Evaluation, Selection, Combination, EntityFailure, CacheReport, LevelRank, CalibrationMeta`.
+- **Models**: `from batchforecast.models import Naive, SeasonalNaive, WindowAverage, CrostonClassic, CrostonSBA, TSB` (plus lazy optional `AutoETS`, `AutoARIMA`, `AutoTheta`).
 - **Synthetic datasets**: `from batchforecast.datasets import sales, weekly_sales` (unchanged; loaded only when imported explicitly).
 
-This reference covers the 0.5.x release line (current version `0.5.1`). Earlier trial interfaces are not supported. For runnable examples, see the [guide](../GUIDE.md).
+This reference describes the [unreleased development tree](install.md). For the published 0.5.1 API, see [the tagged reference](https://github.com/vanyoudoor/batchforecast/blob/v0.5.1/docs/api.md). Earlier trial interfaces are not supported. For runnable examples, see the [guide](../GUIDE.md).
 
 ---
 
@@ -39,7 +39,7 @@ batchforecast.forecast(
 |---|---|---|---|
 | `data` | `str \| PathLike \| pd.DataFrame` | required | Local UTF-8 CSV file path (with optional BOM) or a `pandas.DataFrame` with exact columns `unique_id`, `ds`, `y`. |
 | `h` | `int` | required | Positive forecast horizon (keyword-only). |
-| `freq` | `1 \| "1" \| "D" \| "h" \| "ME" \| "W-MON".."W-SUN"` | `"D"` | Explicit observation frequency (never inferred). `"1"` normalizes to integer `1`. |
+| `freq` | `1 \| "1" \| "D" \| "h" \| "ME" \| "QE" \| "W-MON".."W-SUN"` | `"D"` | Explicit observation frequency (never inferred). `"1"` normalizes to integer `1`. |
 | `levels` | `Sequence[int] \| None` | `None` | Distinct nominal interval percentages in `1..99` (native intervals). Omitting produces no interval columns. |
 | `mode` | `"fast" \| "accurate"` | `"fast"` | Fixed candidate-pool preset (see table below). `accurate` expands search only; it does not guarantee better accuracy. |
 
@@ -52,13 +52,14 @@ batchforecast.forecast(
 | `"D"` | `7` | `[Naive(), SeasonalNaive(7)]` | `[Naive(), SeasonalNaive(7), AutoETS(7), AutoARIMA(7)]` | `4*h + 7` | `35` days |
 | `"h"` | `24` | `[Naive(), SeasonalNaive(24)]` | `[Naive(), SeasonalNaive(24), AutoETS(24), AutoARIMA(24)]` | `4*h + 24` | `52` hours |
 | `"ME"` | `12` | `[Naive(), SeasonalNaive(12)]` | `[Naive(), SeasonalNaive(12), AutoETS(12), AutoARIMA(12)]` | `4*h + 12` | `40` months |
+| `"QE"` | none | `[Naive()]` | `[Naive(), AutoETS(1), AutoARIMA(1)]` | `4*h + 1` | `29` quarters |
 | `"W-MON"`..`"W-SUN"` | none | `[Naive()]` | `[Naive(), AutoETS(1), AutoARIMA(1)]` | `4*h + 1` | `29` weeks |
 | `1` / `"1"` | none | `[Naive()]` | `[Naive(), AutoETS(1), AutoARIMA(1)]` | `4*h + 1` | `29` periods |
 
-- **Optional-package isolation**: `mode="fast"` never imports or probes `batchforecast_ets` or `batchforecast_arima`.
-- **No fallback in `mode="accurate"`**: Requires **both** `batchforecast-ets` and `batchforecast-arima`. If either or both are missing, raises `ImportError` listing the missing package(s) and extra (`batchforecast[ets]`, `batchforecast[arima]`, or `batchforecast[ets,arima]`). Broken installs and missing transitive dependencies propagate their original errors untouched.
+- **Optional-package isolation**: `mode="fast"` never imports or probes `batchforecast_models` (`batchforecast_models.ets`, `batchforecast_models.arima`, or `batchforecast_models.theta`).
+- **No fallback in `mode="accurate"`**: Requires `batchforecast-models` (providing both `AutoETS` and `AutoARIMA`). `AutoTheta` is never included in `mode="fast"` or `mode="accurate"` (it is explicit-only via `batchforecast.pro.Forecaster`). If `batchforecast-models` is missing, raises `ImportError` pointing to `batchforecast[models]`. Broken installs and missing transitive dependencies propagate their original errors untouched.
 - **Validation order**: `mode` -> `freq` -> `h` -> `levels` -> optional imports (when `mode="accurate"`) -> data loading -> timeline/history checks.
-- **Short history**: Windows are never shrunk automatically. Insufficient history raises `ForecastError(code="insufficient_history")` with actual and required lengths. These are length prechecks, not guarantees of a successful fit. For example, AutoETS cannot fit a non-constant training prefix of six or fewer observations. With weekly or integer periods and accurate mode, allow at least `4*h + 7` observations for that case.
+- **Short history**: Windows are never shrunk automatically. Insufficient history raises `ForecastError(code="insufficient_history")` with actual and required lengths. These are length prechecks, not guarantees of a successful fit. For example, AutoETS cannot fit a non-constant training prefix of six or fewer observations. With quarter-end, weekly, or integer periods and accurate mode, allow at least `4*h + 7` observations for that case.
 
 ### Output table
 
@@ -83,12 +84,15 @@ Returns a `pandas.DataFrame` with `h` rows per entity, sorted by `(unique_id, ds
 | `CrostonClassic(...)` | base | no (requires `calibration_windows>=2`) | yes (`-0.0` allowed) | `1` |
 | `CrostonSBA(...)` | base | no (requires `calibration_windows>=2`) | yes (`-0.0` allowed) | `1` |
 | `TSB(alpha_d, alpha_p)` | base | no (requires `calibration_windows>=2`) | yes (`-0.0` allowed) | `1` |
-| `AutoETS(season_length=1)` | `ets` (lazy) | yes | no | 1 for precheck; see fit caveat above |
-| `AutoARIMA(season_length=1)` | `arima` (lazy) | yes | no | 1 for precheck |
+| `AutoETS(season_length=1)` | `models` (compat alias `ets`, lazy) | yes | no | 1 for precheck; see fit caveat above |
+| `AutoARIMA(season_length=1)` | `models` (compat alias `arima`, lazy) | yes | no | 1 for precheck |
+| `AutoTheta(season_length=1)` | `models` (compat alias `theta`, lazy) | no (requires `calibration_windows>=2`) | no | `4` |
 
-- The six base models are in `batchforecast.models.__all__`. `AutoETS` and `AutoARIMA` are resolved lazily via `__getattr__` and included in `dir(batchforecast.models)` so `from batchforecast.models import *` works in base-only installations.
-- Optional packages are imported only when `AutoETS` / `AutoARIMA` is explicitly imported, when `mode="accurate"` is used, or when a genuine instance from `batchforecast_ets` / `batchforecast_arima` is passed to `Forecaster`.
-- Legacy modules (`ts_ets`, `ts_arima`) and impostor classes are rejected with `ForecastError(code="invalid_option")`.
+- `batchforecast[models]` is the primary extra (exact dependency `batchforecast-models==0.5.1`). Compatibility aliases `batchforecast[ets]`, `batchforecast[arima]`, and `batchforecast[theta]` each resolve to the full `batchforecast-models==0.5.1` package (no legacy per-model distributions).
+- The six base models are in `batchforecast.models.__all__`. `AutoETS`, `AutoARIMA`, and `AutoTheta` are resolved lazily via `__getattr__` and included in `dir(batchforecast.models)` so `from batchforecast.models import *` works in base-only installations.
+- Optional subpackages are imported only when `AutoETS` / `AutoARIMA` / `AutoTheta` is explicitly imported, when `mode="accurate"` is used (`batchforecast_models.ets` / `batchforecast_models.arima` only), or when a genuine instance from `batchforecast_models.ets` / `batchforecast_models.arima` / `batchforecast_models.theta` is passed to `Forecaster`.
+- `AutoTheta` is explicit-only (never part of `mode="fast"` or `mode="accurate"`), performs default `STM`/`OTM`/`DSTM`/`DOTM` point-forecast selection, accepts negative observations, has no native prediction intervals (pass `calibration_windows>=2` with `levels`), and is omitted from `.diagnostics`. Obtain Theta structure, decomposition, and optimization metrics (`objective`, `working_mse`, `candidates`; not AICc) directly from `batchforecast_models.theta.fit_and_forecast`.
+- Legacy modules (`ts_ets`, `ts_arima`, `ts_theta`, `batchforecast_ets`, `batchforecast_arima`, `batchforecast_theta`) and impostor classes are rejected with `ForecastError(code="invalid_option")` pointing to `batchforecast_models.{ets,arima,theta}` via `batchforecast[models]`.
 - Missing transitive dependencies inside installed optional packages propagate their original `ModuleNotFoundError`.
 
 ---
@@ -99,7 +103,7 @@ Exports (`__all__`):
 - `Forecaster`
 - `ForecastError`
 - `friendly_errors`
-- `Prediction`, `Evaluation`, `Selection`
+- `Prediction`, `Evaluation`, `Selection`, `Combination`
 - `EntityFailure`, `CacheReport`, `LevelRank`, `CalibrationMeta`
 
 ### `Forecaster(*, models, freq)`
@@ -111,7 +115,7 @@ Stores a read-only configuration snapshot with no data and no fitted state acros
   - Ordered `dict` accepts any non-empty `str` keys (model names live in the `model` column, never as column names, so names like `"forecast"` or `"lower_80"` cause no collisions).
   - `(name, spec)` tuple lists, non-`dict` mappings (e.g. `MappingProxyType`), empty containers, classes, and non-built-in objects are rejected.
   - Specs are deep-copied in input order. Exact score ties favor earlier entries.
-- **`freq`**: `1`, `"1"` (normalized to `1`), `"D"`, `"h"`, `"ME"`, or `"W-MON"`..`"W-SUN"`.
+- **`freq`**: `1`, `"1"` (normalized to `1`), `"D"`, `"h"`, `"ME"`, `"QE"`, or `"W-MON"`..`"W-SUN"`.
 - **`.models`**: Detached read-only `MappingProxyType` in candidate order.
 
 ### Method signatures
@@ -123,7 +127,7 @@ All parameters after `data` are keyword-only.
 | `forecast` | `forecast(data, *, h, levels=None, calibration_windows=None, include_diagnostics=False)` | `Prediction` |
 | `backtest` | `backtest(data, *, h, windows=4, step=<h>, metric="mae", score_unit="point", levels=None, calibration_windows=None)` | `Evaluation` |
 | `select` | `select(data, *, h, windows=4, step=<backtest_h or h>, backtest_h=None, metric="mae", score_unit="point", levels=None, calibration_windows=None, include_diagnostics=False, expected_ids=None, expected_cutoff=None, errors="raise")` | `Selection` |
-| `session` | `session(*, h, windows=4, step=<backtest_h or h>, backtest_h=None, metric="mae", score_unit="point", levels=None, calibration_windows=None, include_diagnostics=False, expected_ids=None, expected_cutoff=None)` | session (`update(data) -> Selection`) |
+| `session` | `session(*, h, windows=4, step=<backtest_h or h>, backtest_h=None, metric="mae", score_unit="point", levels=None, calibration_windows=None, include_diagnostics=False, expected_ids=None, expected_cutoff=None)` | session (`update(data, *, expected_ids=..., expected_cutoff=...) -> Selection`, `patch(*, append=None, correct=None, add=None, remove=None, expected_ids=..., expected_cutoff=...) -> Selection`) |
 
 **Window defaults**:
 - `windows` defaults to `4`.
@@ -138,7 +142,8 @@ No duplicate aliases (no `.points`, `.intervals`, `.future`, `.selected`, or `.t
 |---|---|
 | `Prediction` | `candidates`, `diagnostics` (`DataFrame \| None`), read-only property `calibration_meta` (`CalibrationMeta \| None`) |
 | `Evaluation` | `history`, `scores`, `metric`, `score_unit`, `backtest_h`, `windows`, `step`, read-only property `overlap` (`windows > 1 and step < backtest_h`), read-only property `calibration_meta` (`CalibrationMeta \| None`) |
-| `Selection(Evaluation)` | Inherits all `Evaluation` fields/properties, plus `status` (`"ok" \| "partial" \| "failed"`), `failures` (`tuple[EntityFailure, ...]`), `forecast`, `candidates`, `summary`, `diagnostics` (`DataFrame \| None`), read-only property `cache_report` (`CacheReport \| None`), and `.reselect(*, score_unit=..., metric=...)` |
+| `Selection(Evaluation)` | Inherits all `Evaluation` fields/properties, plus `status` (`"ok" \| "partial" \| "failed"`), `failures` (`tuple[EntityFailure, ...]`), `forecast`, `candidates`, `summary`, `diagnostics` (`DataFrame \| None`), read-only property `cache_report` (`CacheReport \| None`), `.reselect(*, score_unit=..., metric=...)`, and `.combine()` |
+| `Combination` | `forecast`, `history`, `scores`, `summary`, `model_names` (`tuple[str, ...]`), `metric`, `score_unit`, `backtest_h`, `windows`, `step`, `status`, `failures` (`tuple[EntityFailure, ...]`), `cache_report` (`CacheReport \| None`). Not a `Selection` or `Evaluation`; no `candidates`, `model` column, `selected` column, intervals, `calibration_meta`, `diagnostics`, `.reselect()`, or `.combine()` |
 
 ### Unified output tables
 
@@ -181,7 +186,7 @@ All entry points accept either a `pandas.DataFrame` or a local UTF-8 CSV path (`
 - `ds`:
   - `freq=1` / `"1"`: signed `int64`-range integers (including non-null nullable integers and pure-integer `object` columns).
   - `freq="D"`: timezone-naive midnight `datetime64`, units `D/h/m/s/ms/us/ns` (unit preserved).
-  - `freq="h"` (whole hour), `"ME"` (month-end midnight), `"W-MON"`..`"W-SUN"` (strictly uppercase, anchor-day midnight, 7-day cadence): timezone-naive `datetime64`, units `s/ms/us/ns`, Gregorian years `1..9999`; both input and future timestamps must fit within the input unit.
+  - `freq="h"` (whole hour), `"ME"` (month-end midnight), `"QE"` (strict uppercase Gregorian quarter-end midnight: `3/31`, `6/30`, `9/30`, `12/31`), `"W-MON"`..`"W-SUN"` (strictly uppercase, anchor-day midnight, 7-day cadence): timezone-naive `datetime64`, units `s/ms/us/ns`, Gregorian years `1..9999`; both input and future timestamps must fit within the input unit. Non-anchor dates are rejected (never rolled to the next anchor); `PeriodIndex` and fiscal-quarter aliases (`"Q"`, `"QS"`, `"QE-DEC"`, `"Q-DEC"`, etc.) are rejected. Frequency does not infer or change `season_length` (pass explicit seasonal models such as `SeasonalNaive(4)` via `batchforecast.pro.Forecaster` when desired).
   - Rejects `NaT`, non-anchor times, timezone-aware columns, strings, `datetime.date`, `period`, `timedelta64`, booleans, categoricals, floats, and missing values.
 - `y`: finite real numbers (including non-null nullable numeric columns). Rejects booleans, missing values, `NaN`, `±inf`, strings, categoricals, integers outside `±2^53`, and floats overflowing `float64`.
 
@@ -209,10 +214,11 @@ All entry points accept either a `pandas.DataFrame` or a local UTF-8 CSV path (`
 
 ### `expected_ids` and `expected_cutoff`
 
-Available on `Forecaster.select` and `Forecaster.session`:
+Available on `Forecaster.select` and `Forecaster.session` (as fixed session guards), and per call on `session.update()` and `session.patch()`:
 
 - `expected_ids`: non-empty 1D ordered sequence (`list`, `tuple`, 1D `ndarray`, `Index`, `Series`) of unique non-empty strings or `int64` integers (no mixed types, booleans, missing values, sets, bare strings, or `memoryview`). Any mismatch raises globally: `ForecastError(code="roster_mismatch", stage="roster", context={"missing": [...], "extra": [...]})`.
 - `expected_cutoff`: `int64` integer for `freq=1`, or timezone-naive anchor-aligned `pd.Timestamp` losslessly convertible to the input datetime unit for calendar frequencies.
+- On `session.update()` and `session.patch()`, omitting either argument inherits the session's fixed guard; explicit `None` or a conflicting value cannot bypass a fixed guard (raises `invalid_option`). Equivalent per-call values (same ID set regardless of order, or same timestamp across datetime units) are allowed. Per-call guards apply only to that call and do not persist to later calls.
 
 ### `Selection.reselect(*, score_unit=..., metric=...)`
 
@@ -224,11 +230,30 @@ Re-scores and re-selects from an immutable detached snapshot of `history`, `cand
 - Rescoring or winner `future_total` overflow raises `ForecastError(code="computation_failed")` without silently dropping entities.
 - Calling `.reselect()` on a manually constructed `Selection` raises `RuntimeError`.
 
+### `Selection.combine() -> Combination`
+
+Explicitly computes a zero-refit equal-weight point forecast combination across all named candidates in the immutable snapshot captured when the `Selection` was created (one vote per candidate name, so two distinct aliases of the same model receive two votes; a single model is an identity).
+
+- Takes no parameters. Uses the source `Selection`'s `score_unit` and `metric`; switch scoring options with `selection.reselect(...).combine()`.
+- Averages point predictions independently at each `(unique_id, cutoff, ds)` backtest point and each `(unique_id, ds)` future point. Never selects winners first, mixes across origins, averages `scores`, merges timestamps first, or averages interval endpoints.
+- Supports interval-bearing `Selection` inputs as explicit point-only extraction: returns no intervals, no `calibration_meta`, and no `diagnostics`.
+- Leaves the source `Selection`, its default winners, and any originating session untouched. Ignores mutations on public DataFrames and `failures` contexts.
+- Returns `batchforecast.pro.Combination` (not a `Selection` or `Evaluation`; no `.reselect()` or `.combine()`) with exact columns, dtypes, and sorting matching the main package (and no `model` or `selected` column):
+  - `forecast`: `unique_id, ds, forecast`
+  - `history`: `unique_id, cutoff, ds, step, y, forecast`
+  - `scores`: `unique_id, n, mae` (or `mse`)
+  - `summary`: `unique_id, total`
+  - Metadata: `model_names` (ordered tuple), `metric`, `score_unit`, `backtest_h`, `windows`, `step`, `status`, independent `failures`, and originating `cache_report`.
+- In `window_total` mode, combines points at each step within a window before summing with `math.fsum` and scoring (`summary.total` likewise sums the combined future points with `math.fsum`).
+- Partial results preserve failed entities in `failures` and combine all candidates equally for succeeded entities; all-failed results return empty tables with matching columns and dtypes.
+- Uses `math.fsum(values) / len(values)` (preserving subnormals and avoiding catastrophic cancellation), falling back to exact rational division via `fractions.Fraction` when `math.fsum` overflows while the true mean remains finite in `float64`. Non-finite values are never skipped or reweighted; totals and scoring follow the standard `ForecastError(code="computation_failed")` rules with `model=None`.
+- Calling `.combine()` on a manually constructed `Selection` raises `RuntimeError`.
+
 ### `include_diagnostics=False`
 
 Available on `Forecaster.forecast`, `select`, and `session` (strict Python `bool` only; `None`, `0`, `1`, `np.bool_` raise `invalid_option`).
 
-When `True`, `.diagnostics` is a `DataFrame(unique_id, model, structure, aicc)` containing only the final full-history future fit for succeeded entities' `AutoETS` and `AutoARIMA` candidates (zero extra fits, never backtest or inner calibration fits, never used for selection). `aicc` preserves `NaN`, `+inf`, and `-inf`. Baseline-only or all-failed isolated batches return an empty 4-column table with matching dtypes.
+When `True`, `.diagnostics` is a `DataFrame(unique_id, model, structure, aicc)` containing only the final full-history future fit for succeeded entities' `AutoETS` and `AutoARIMA` candidates (zero extra fits, never backtest or inner calibration fits, never used for selection). `AutoTheta` candidates are omitted rather than populated with synthetic AICc values; call `batchforecast_models.theta.fit_and_forecast` directly for Theta structure and optimization metrics (`objective`, `working_mse`, `candidates`). `aicc` preserves `NaN`, `+inf`, and `-inf`. Baseline-only, Theta-only, or all-failed isolated batches return an empty 4-column table with matching dtypes.
 
 ---
 
@@ -240,8 +265,10 @@ Wraps expected refusals with `.code`, `.stage`, `.context`, and `__cause__`.
 
 | `code` | `stage` | Typical `context` |
 |---|---|---|
-| `invalid_option` | `"options"` | `parameter` (plus `model` for candidate/native-interval errors) |
-| `invalid_data` | `"input"` | `field` (`"df"`, `"data"`, `"unique_id"`, `"ds"`, `"y"`, `"header"`, `"csv"`), optional zero-based `position`, one-based CSV `record` (header is 1), and `file` |
+| `invalid_option` | `"options"` | `parameter` (plus `model` for candidate/native-interval errors; `patch` / `remove` for invalid patch arguments) |
+| `invalid_data` | `"input"` | `field` (`"df"`, `"data"`, `"unique_id"`, `"ds"`, `"y"`, `"header"`, `"csv"`), optional `operation` (for `session.patch()`), optional zero-based `position`, one-based CSV `record` (header is 1), and `file` |
+| `session_not_ready` | `"session"` | `status` (`"uninitialized"`, `"partial"`, or `"failed"`), optional `failure_count` |
+| `patch_conflict` | `"patch"` | `operation`, `reason` (`"unknown_entity"`, `"entity_exists"`, `"key_exists"`, `"not_after_tail"`, `"missing_key"`, `"remove_all_entities"`, `"cross_operation_conflict"`), optional `entity_id`, `time`, `operations` |
 | `file_not_found` / `permission_denied` / `invalid_path` / `io_error` / `encoding_error` | `"input"` | `file` (basename only) |
 | `roster_mismatch` | `"roster"` | `missing`, `extra` (sorted lists) |
 | `cutoff_mismatch` | `"cutoff"` | `entity_id`, `actual_cutoff`, `expected_cutoff` |
@@ -270,14 +297,28 @@ Converts `ForecastError` inside the `with` block into one concise non-zero `Syst
 - Expected per-entity errors are collected in `Selection.failures` as `EntityFailure(entity_id, stage, code, reason, context)` sorted by `entity_id` ascending (first failure per entity only).
 - Only known expected computation failures are isolated (`RuntimeError`, `FloatingPointError`, `OverflowError`, `ZeroDivisionError`, `np.linalg.LinAlgError`, the 6 computation exceptions from `batchforecast_eval`, wrapped `ValueError`/`NotImplementedError` fit errors, and the specific non-finite calibrated sample `ValueError`). Unexpected bugs (`KeyError`, `AssertionError`, `MemoryError`, etc.) abort immediately.
 
-### Full-snapshot sessions and `CacheReport`
+### Full-snapshot sessions, incremental patches, and `CacheReport`
 
-`fc.session(...).update(data)` takes a complete latest table or CSV path on each serial call. Its result tables match a cold `fc.select(..., errors="isolate")` run; only the session reports cache use.
+`fc.session(...)` provides two serial mutation methods over the same fixed configuration:
 
-- **Reuse**: Only entities that succeeded in the previous update with byte-identical normalized time dtype, timestamps, and `float64` `y` values (including signed zero `-0.0` vs `+0.0`) are reused with zero model calls. Row reordering and index changes still hit.
-- **Atomicity**: Global rejections (including CSV errors and `roster_mismatch`), unexpected exceptions, and view/report build failures leave the previous snapshot completely intact.
-- **`CacheReport(reused, recomputed, evicted)`**: Read-only property on session results (immutable tuples sorted by entity ID ascending, holding no back-references). `reused` and `recomputed` partition current succeeded entities; `evicted` lists previously succeeded entities that are absent or failed now. Non-session results have `cache_report is None`. `.reselect()` preserves the originating report.
-- **Restrictions**: Single-process, sequential, non-copyable, non-picklable. Checks loaded module/function bindings before and after each update and raises `RuntimeError` if any implementation binding changed.
+- **`session.update(data, *, expected_ids=..., expected_cutoff=...) -> Selection`**: Replaces the full snapshot from a complete latest table or CSV path, with per-entity isolation. Its result tables match a cold `fc.select(..., errors="isolate")` run with the same effective guards; only the session reports cache use.
+  - **Reuse**:
+    - *Whole-entity reuse*: Entities that succeeded in the previous snapshot with byte-identical normalized time dtype, timestamps, and `float64` `y` values (including signed zero `-0.0` vs `+0.0`) are reused with zero model calls and listed in `CacheReport.reused`. Row reordering and index changes still hit. The effective `expected_cutoff` is checked before cache reuse, so unchanged entities that miss the cutoff are isolated rather than silently returned.
+    - *Window-level reuse*: For single-step, stride-1, point-only configurations (`h=1`, `backtest_h=1`, `step=1`, `levels=None`, `calibration_windows=None`, `include_diagnostics=False`), when a previously succeeded entity strictly appends **one** contiguous observation on a byte-identical prefix (same datetime unit / dtype, bit-identical timestamps and `float64` `y` values including signed zero) and passes cutoff, timeline, and non-negativity prechecks, `update()` and `patch()` reuse all `windows` overlapping candidate point predictions from the previous snapshot (the surviving `windows - 1` backtest windows plus the previous future origin becoming the new last backtest window). Only the new single future origin is fitted (`1` origin call per model instead of `windows + 1`). Actual values, cutoffs, errors, totals, scores, ties, and winners are always recomputed fresh from the new series—never carried over. Any other configuration or mutation (different `h`/`backtest_h`/`step`, intervals, calibration, diagnostics, multi-row append, prefix/middle edits, signed-zero changes in the prefix, dtype/unit changes, shortening, or delete-and-readd) falls back to cold computation. Window-reusing entities appear in `CacheReport.recomputed`, and their saved origin count is reported in `CacheReport.reused_windows`.
+  - **Per-call guards**: Omitting `expected_ids` or `expected_cutoff` inherits the session's fixed guard. Explicit `None` cannot bypass a fixed guard (raises `invalid_option`); when no fixed guard is set, explicit `None` disables that guard for the call. Equivalent values (same ID set regardless of order, or same instant across datetime units) are accepted; conflicting values raise `invalid_option`. Guards are validated before opening files, apply to the full batch, and do not carry over to subsequent calls. `roster_mismatch` remains global (leaving the previous snapshot intact); `cutoff_mismatch` is isolated per entity (leaving the session `partial`/`failed` if any entity misses, which requires a healthy `update()` before calling `patch()`).
+  - **Atomicity**: Global rejections (including CSV errors, invalid/conflicting guard options, and `roster_mismatch`), unexpected exceptions, and view/report build failures leave the previous snapshot completely intact.
+- **`session.patch(*, append=None, correct=None, add=None, remove=None, expected_ids=..., expected_cutoff=...) -> Selection`**: Applies one atomic incremental transaction on top of the last healthy (`status == "ok"`) snapshot or patch.
+  - **Arguments**: `append`, `correct`, and `add` each accept a three-column DataFrame or local UTF-8 CSV path; `remove` accepts a non-empty 1D sequence of unique existing entity IDs matching the session ID type. At least one argument must be provided. Omitted entities are preserved and reused unchanged (missing stores are never deleted).
+  - **Precondition**: Uninitialized sessions and sessions whose previous `update()` was `"partial"` or `"failed"` raise `ForecastError(code="session_not_ready", stage="session")` so failed entities are never silently dropped from cache; submit a complete healthy `update()` first. Guard option validation runs before checking session readiness and before opening CSV files.
+  - **Operation rules**:
+    - `append`: contiguous new tail strictly after each existing entity's current last observation (no inferred gaps or silent zero-filling). Replaying existing keys or supplying keys before the current end raises `patch_conflict`; gaps raise `missing_time`.
+    - `correct`: modifies existing `(unique_id, ds)` keys only. It is an **explicit overwrite** without historical version comparison, so it does not automatically detect stale writes. `correct` and `append` may target the same entity in one transaction (`correct` keys must already exist in the previous snapshot; `append` keys must be strictly after its tail).
+    - `add`: complete contiguous history for new entities only (existing entities raise `patch_conflict`).
+    - `remove`: removes existing entities only; removing all entities raises `patch_conflict`. Cross-operation conflicts (`remove` with any other op on the same entity, or `add` with `append`/`correct` on the same entity) raise `patch_conflict`.
+  - **Strict validation and guards**: Each patch table is validated independently before merging (no pandas type promotion can mask bad values). Duplicate keys, unknown IDs, mixed or mismatched ID types, non-finite `y`, invalid `ds` anchors/units, and lossy or overflowing datetime unit conversions are rejected. Fixed `expected_ids` and `expected_cutoff` from `fc.session(...)` are enforced on the merged snapshot and cannot be bypassed (including via explicit `None`). Optional per-call `expected_ids` / `expected_cutoff` follow the same inheritance, equivalence, conflict, and non-persistence rules as `update()`, and are checked against **every** entity in the merged snapshot (including unmodified and cache-hit entities). Any guard violation rejects the entire transaction atomically.
+  - **Atomicity and rollback**: Any failure (validation, conflict, guard, history, model, unexpected exception, or view build failure) rejects the entire transaction without returning partial results, leaving the previous snapshot intact for subsequent `patch()` or `update()` calls. Successful outputs are deep-copied and detached from session state, and no unbounded edit log is retained.
+- **`CacheReport(reused, recomputed, evicted, reused_windows=0)`**: Read-only property on session results (immutable entity tuples sorted by entity ID ascending, holding no back-references). `reused` and `recomputed` partition current succeeded entities; `evicted` lists previously succeeded entities that are absent or failed now. `reused_windows` is a non-negative `int` counting overlapping backtest origins served from the previous snapshot for succeeded entities in `recomputed`, **per entity-window (not multiplied by model count)**; whole-entity hits in `reused` and failed entities in `Selection.failures` are excluded. For single-step point-only updates across succeeded entities, each candidate model skips `reused_windows` backtest origin calls and executes `len(recomputed) * (windows + 1) - reused_windows` origin calls. Non-session results have `cache_report is None`. `.reselect()` preserves the originating report.
+- **Restrictions**: Single-process, sequential, non-copyable, non-picklable. Checks loaded module/function bindings before and after each `update()` or `patch()` and raises `RuntimeError` if any implementation binding changed. For `batchforecast_models`, monitoring is scoped strictly to each selected model subpackage (e.g., `batchforecast_models.ets`) and its descendants, so loading or replacing an unselected sibling subpackage does not invalidate the session.
 
 ---
 

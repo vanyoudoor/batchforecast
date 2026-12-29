@@ -1,31 +1,32 @@
 # Release checklist for maintainers
 
+> **Historical workflow note:** The `0.5.1` manifest (`.github/releases/0.5.1.sha256`), `.github/scripts/check_release.py`, `.github/scripts/publish.py`, and `.github/workflows/publish.yml` are locked strictly to the historical `v0.5.1` tag and its already-published seven-package release files. Do **not** modify or run them for the current six-package development tree (`batchforecast-models`); any future release must be separately authorized, version-bumped, and reconfigured for six distributions.
+
 These checks do not publish anything. Do not use a compatibility runner's
 raw binary as a release wheel.
 
-1. Freeze a reviewed revision. Confirm the version in all seven projects
-   and in the main project's dependency pins and extras. Check the change
+1. Freeze a reviewed revision. Confirm the version in all six projects
+   and in the main project's dependency pins and extras (`models`, plus
+   compatibility aliases `ets`, `arima`, `theta` pointing to
+   `batchforecast-models`). Check the change
    log, project URLs, licenses, modified-file notices and availability of
    the exact Eigen archive. Obtain distribution approval for both source
    and binaries. Do not expose the repository before reviewing its history.
 2. Run the primary [platform matrix](compatibility.md) on that revision.
-   Review all four profiles per job, including skips and numerical checks.
-3. From a clean export, build the seven sdists with isolated PEP 517 builds,
+   Review both profiles (`base` and `full`) per job, including zero skips
+   in `full` and numerical checks.
+3. From a clean export, build the six sdists with isolated PEP 517 builds,
    then build wheels from those sdists. Use a Linux x86-64 toolchain
    targeting glibc 2.34 or older, standard CPython 3.12–3.14, and the
    verified Eigen headers. Run `auditwheel show` and `auditwheel repair
-   --plat manylinux_2_34_x86_64` on each native wheel. Review the actual
-   header sets, linked libraries, build paths and redistribution terms.
-4. Stage **only** the seven sdists, five pure wheels and six repaired
-   native wheels in an empty directory. Run from the reviewed checkout:
-
-   ```bash
-   python -m twine check --strict dist/*
-   python -I .github/scripts/check_release.py dist > SHA256SUMS
-   (cd dist && sha256sum -c ../SHA256SUMS)
-   ```
-
-   Check the exit status of each command. Preserve the manifest separately
+   --plat manylinux_2_34_x86_64` on each `batchforecast-models` wheel.
+   Review the actual header sets, linked libraries, build paths and
+   redistribution terms for all three compiled extensions (`ets`, `arima`, `theta`).
+4. Stage **only** the six sdists, five pure wheels and three repaired
+   `batchforecast-models` wheels in an empty directory, run `twine check --strict dist/*`,
+   and verify a newly reviewed manifest matching the new version (do **not**
+   run the historical `0.5.1` `check_release.py` script against the six-package tree).
+   Preserve the manifest separately
    with the commit ID, build logs and test results. Reinstall from the
    staged files in fresh environments for each Python and profile,
    resolve extras by package name, run dependency checks, installed tests

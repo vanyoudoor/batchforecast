@@ -18,7 +18,7 @@ result = bf.forecast(sales, h=7, levels=[90])
 print(result.head())
 ```
 
-Returns a single DataFrame with `unique_id, ds, forecast, lower_90, upper_90, model` (omit `levels` for point forecasts only; save with `result.to_csv("forecast.csv", index=False)`). Pass a local three-column CSV (`unique_id,ds,y`) via `bf.forecast("sales.csv", h=7)`, or pass `mode="accurate"` when both optional native packages are installed to also test `AutoETS` and `AutoARIMA`. See the [User Guide](GUIDE.md) for data requirements, frequencies, and mode details.
+Returns a single DataFrame with `unique_id, ds, forecast, lower_90, upper_90, model` (omit `levels` for point forecasts only; save with `result.to_csv("forecast.csv", index=False)`). Pass a local three-column CSV (`unique_id,ds,y`) via `bf.forecast("sales.csv", h=7)`, or pass `mode="accurate"` when `batchforecast-models` is installed to also test `AutoETS` and `AutoARIMA`. See the [User Guide](GUIDE.md) for data requirements, frequencies, and mode details.
 
 ### Professional API: choose models and scoring rules
 
@@ -38,28 +38,39 @@ Pick your own candidate models, switch between daily dispatch and weekly purchas
 
 ## Installation
 
-In a fresh standard CPython 3.12–3.14 virtual environment:
+In a fresh standard CPython 3.12–3.14 virtual environment, note that installing from PyPI gives the **historical published `v0.5.1` release**, **not** this six-package development tree:
 
 ```bash
+# Historical published v0.5.1 release on PyPI (not the current development tree)
 python -m pip install batchforecast
 ```
 
 <details>
-<summary>Include AutoETS and AutoARIMA (Linux x86-64)</summary>
+<summary>Current development tree (unreleased local wheels: base five or full six)</summary>
 
-Requires glibc 2.34+ and a compatible C++ runtime (`GLIBCXX_3.4.29`). Install the base package and both prebuilt native models without a compiler:
+In the current six-package development tree (same internal version `0.5.1`, **not yet published to PyPI**), optional native models are consolidated into `batchforecast-models` (`batchforecast_models.{ets,arima,theta}`). Pass explicit local `.whl` file paths from a clean `./wheels` directory holding **one** target platform/CPython set (do **not** use `--find-links`, which does not prefer local files over same-version PyPI wheels). Third-party dependencies still resolve from your package index:
 
 ```bash
-python -m pip install --only-binary=:all: "batchforecast[ets,arima]"
+# Full install (POSIX shell expands the single model wheel; list the exact filename
+# manually on PowerShell, cmd, or when multiple Python wheels are present)
+python -m pip install --only-binary=:all: \
+  ./wheels/batchforecast-0.5.1-py3-none-any.whl \
+  ./wheels/batchforecast_series_plan-0.5.1-py3-none-any.whl \
+  ./wheels/batchforecast_baselines-0.5.1-py3-none-any.whl \
+  ./wheels/batchforecast_calibration-0.5.1-py3-none-any.whl \
+  ./wheels/batchforecast_eval-0.5.1-py3-none-any.whl \
+  ./wheels/batchforecast_models-0.5.1-*.whl
 ```
+
+Omit the `batchforecast_models` wheel for the pure-Python five-package base install. Compatibility aliases `batchforecast[ets]`, `batchforecast[arima]`, and `batchforecast[theta]` each resolve to the full `batchforecast-models==0.5.1` package (see [verification commands and source builds](docs/install.md)).
 
 </details>
 
-Standalone modules can also be installed directly from PyPI (for example, `python -m pip install batchforecast-baselines`). On other platforms, [build the optional models from source](docs/install.md), or use the [0.5.1 wheel bundle](https://github.com/vanyoudoor/batchforecast/releases/download/v0.5.1/BatchForecast-0.5.1-wheels.zip) from GitHub Releases. Read the [platform notes](docs/compatibility.md) before installing AutoARIMA on Intel Mac.
+Pure-Python base modules from the historical `v0.5.1` release can also be installed from PyPI (for example, `python -m pip install batchforecast-baselines`). For source builds of `batchforecast-models` (C++20 + `EIGEN_INCLUDE_DIR`) or the archived `v0.5.1` release bundle, see the [installation guide](docs/install.md). Read the [platform notes](docs/compatibility.md) before installing AutoARIMA on Intel Mac.
 
 ## Why BatchForecast?
 
-BatchForecast is an independent project derived from [StatsForecast](https://github.com/Nixtla/statsforecast). Its five base packages are pure Python/NumPy/pandas with no StatsForecast dependency, while `AutoETS` and `AutoARIMA` live in optional standalone packages.
+BatchForecast is an independent project derived from [StatsForecast](https://github.com/Nixtla/statsforecast). Its five base packages are pure Python/NumPy/pandas with no StatsForecast dependency, while `AutoETS`, `AutoARIMA`, and `AutoTheta` live in the single optional package `batchforecast-models` (unreleased development tree).
 
 Use the full table workflow from backtesting and per-series model selection to batch forecasting, or install only the standalone modules you need.
 
@@ -317,8 +328,7 @@ Install the full table-oriented project or pick any standalone module on its own
 | [`batchforecast_eval`](packages/ts_eval/README.md) | Standalone (`base`) | Align forecasts with actuals, score errors, and pick the winner | Standard library |
 | [`batchforecast_calibration`](packages/ts_calibration/README.md) | Standalone (`base`) | Estimate per-step prediction intervals from past errors | Standard library |
 | [`batchforecast_series_plan`](packages/series_plan/README.md) | Standalone (`base`) | Validate time axes, build future grids, and split backtest windows | NumPy |
-| [`batchforecast_ets`](packages/ts_ets/README.md) | Optional (`ets` extra) | Single-series AutoETS forecasts, native intervals, and diagnostics | NumPy, SciPy, statsmodels |
-| [`batchforecast_arima`](packages/ts_arima/README.md) | Optional (`arima` extra) | Single-series AutoARIMA forecasts, native intervals, and diagnostics | NumPy, SciPy, statsmodels, pandas, coreforecast |
+| [`batchforecast_models`](packages/models/README.md) | Optional (`models` extra; compat aliases `ets`/`arima`/`theta`) | Independent `ets` (`AutoETS`), `arima` (`AutoARIMA`), and `theta` (`AutoTheta`, point-only) subpackages | NumPy, SciPy, statsmodels, pandas, coreforecast (union; only `arima` directly imports `pandas` and `coreforecast`) |
 
 ## Models
 
@@ -328,8 +338,9 @@ Install the full table-oriented project or pick any standalone module on its own
 | `SeasonalNaive` | Data with a repeating cycle (weekly, yearly, etc.) | `base` | ✓ | ✓ |
 | `WindowAverage` | Noisy series where a recent rolling mean is steadier | `base` | ✓ | — |
 | `CrostonClassic`, `CrostonSBA`, `TSB` | Slow-moving items with many zero-sales periods | `base` | ✓ | — |
-| `AutoETS` | Automatic error-trend-season selection | `ets` extra | ✓ | ✓ |
-| `AutoARIMA` | Automatic differencing and stepwise AICc ARIMA selection | `arima` extra | ✓ | ✓ |
+| `AutoETS` | Automatic error-trend-season selection | `models` extra | ✓ | ✓ |
+| `AutoARIMA` | Automatic differencing and stepwise AICc ARIMA selection | `models` extra | ✓ | ✓ |
+| `AutoTheta` | Automatic Theta point forecasting (explicit-only via `Forecaster`) | `models` extra | ✓ | — |
 
 For models without native intervals, pass `levels=[90], calibration_windows=2` in the table API to estimate per-step bounds from historical errors.
 

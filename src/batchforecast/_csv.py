@@ -116,7 +116,7 @@ def _parse_int_ds(
                 ctx,
                 f"ds in {file_name} at {loc} looks like a calendar date, "
                 "but freq=1 expects integer period numbers; use a calendar freq "
-                "(e.g. freq='D', 'h', 'ME', or 'W-MON'..'W-SUN')",
+                "(e.g. freq='D', 'h', 'ME', 'QE', or 'W-MON'..'W-SUN')",
             )
         raise ForecastError(
             "invalid_data",

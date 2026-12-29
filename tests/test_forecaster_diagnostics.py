@@ -17,7 +17,7 @@ import batchforecast._forecaster as fc_mod
 from batchforecast.models import CrostonClassic, Naive, SeasonalNaive, WindowAverage
 from batchforecast.pro import ForecastError, Forecaster
 
-HAS_BOTH = find_spec("batchforecast_ets") is not None and find_spec("batchforecast_arima") is not None
+HAS_BOTH = find_spec("batchforecast_models") is not None
 DIAG_COLUMNS = ["unique_id", "model", "structure", "aicc"]
 
 
@@ -160,10 +160,10 @@ def test_baseline_only_and_all_failed_return_empty_schema(uids, uid_dtype):
 def test_baseline_only_does_not_import_optional_packages():
     df = _simple_panel("A")
     fc = Forecaster(models=[Naive(), SeasonalNaive(2)], freq=1)
-    before = {name for name in sys.modules if name.startswith(("batchforecast_ets", "batchforecast_arima"))}
+    before = {name for name in sys.modules if name.startswith(("batchforecast_models.ets", "batchforecast_models.arima"))}
     sel = fc.select(df, h=2, windows=1, include_diagnostics=True)
     _assert_empty_diag(sel.diagnostics, "str")
-    after = {name for name in sys.modules if name.startswith(("batchforecast_ets", "batchforecast_arima"))}
+    after = {name for name in sys.modules if name.startswith(("batchforecast_models.ets", "batchforecast_models.arima"))}
     assert after == before
 
 
@@ -189,10 +189,10 @@ def test_baseline_diagnostics_session_rollback_on_view_failure():
 
 
 def _spy_fits(monkeypatch):
-    import batchforecast_arima
-    import batchforecast_arima.models as arima_models
-    import batchforecast_ets
-    import batchforecast_ets.models as ets_models
+    from batchforecast_models import arima as batchforecast_arima
+    from batchforecast_models.arima import models as arima_models
+    from batchforecast_models import ets as batchforecast_ets
+    from batchforecast_models.ets import models as ets_models
 
     calls: list[tuple[str, int, tuple[int, ...] | None]] = []
     for pkg_name, pkg, mod in (
@@ -211,14 +211,14 @@ def _spy_fits(monkeypatch):
 
 
 def _expected_ets_row(uid, alias, y, spec, h):
-    import batchforecast_ets
+    from batchforecast_models import ets as batchforecast_ets
 
     r = batchforecast_ets.fit_and_forecast(y, spec, h)
     return (uid, alias, f"{r.model} components={r.components} m={int(r.season_length)}", float(r.aicc))
 
 
 def _expected_arima_row(uid, alias, y, spec, h):
-    import batchforecast_arima
+    from batchforecast_models import arima as batchforecast_arima
 
     r = batchforecast_arima.fit_and_forecast(y, spec, h)
     o = r.order
@@ -229,10 +229,10 @@ def _expected_arima_row(uid, alias, y, spec, h):
     return (uid, alias, s, float(r.aicc))
 
 
-@pytest.mark.skipif(not HAS_BOTH, reason="requires both batchforecast-ets and batchforecast-arima")
+@pytest.mark.skipif(not HAS_BOTH, reason="requires batchforecast-models")
 def test_dual_forecast_zero_extra_fits_and_exact_match(monkeypatch):
-    import batchforecast_arima
-    import batchforecast_ets
+    from batchforecast_models import arima as batchforecast_arima
+    from batchforecast_models import ets as batchforecast_ets
 
     df = _dual_panel(length=32)
     y_a = df.loc[df["unique_id"] == "A", "y"].to_numpy()
@@ -286,10 +286,10 @@ def test_dual_forecast_zero_extra_fits_and_exact_match(monkeypatch):
         _check_diag_values(on.diagnostics, expected, "str")
 
 
-@pytest.mark.skipif(not HAS_BOTH, reason="requires both batchforecast-ets and batchforecast-arima")
+@pytest.mark.skipif(not HAS_BOTH, reason="requires batchforecast-models")
 def test_dual_single_model_forecast_and_aicc_nan_inf(monkeypatch):
-    import batchforecast_arima
-    import batchforecast_ets
+    from batchforecast_models import arima as batchforecast_arima
+    from batchforecast_models import ets as batchforecast_ets
 
     df_const = pd.DataFrame({"unique_id": ["C"] * 16, "ds": np.arange(1, 17), "y": np.full(16, 5.0)})
     y_c = df_const["y"].to_numpy()
@@ -331,10 +331,10 @@ def test_dual_single_model_forecast_and_aicc_nan_inf(monkeypatch):
     assert math.isinf(pred.diagnostics.loc[1, "aicc"]) and pred.diagnostics.loc[1, "aicc"] < 0
 
 
-@pytest.mark.skipif(not HAS_BOTH, reason="requires both batchforecast-ets and batchforecast-arima")
+@pytest.mark.skipif(not HAS_BOTH, reason="requires batchforecast-models")
 def test_dual_select_only_future_fits_and_reselect(monkeypatch):
-    import batchforecast_arima
-    import batchforecast_ets
+    from batchforecast_models import arima as batchforecast_arima
+    from batchforecast_models import ets as batchforecast_ets
 
     df = _dual_panel(length=36)
     y_a = df.loc[df["unique_id"] == "A", "y"].to_numpy()
@@ -384,9 +384,9 @@ def test_dual_select_only_future_fits_and_reselect(monkeypatch):
         _check_diag_values(re_mse.diagnostics, expected, "str")
 
 
-@pytest.mark.skipif(not HAS_BOTH, reason="requires both batchforecast-ets and batchforecast-arima")
+@pytest.mark.skipif(not HAS_BOTH, reason="requires batchforecast-models")
 def test_diagnostics_aicc_never_overrides_backtest_selection(monkeypatch):
-    import batchforecast_ets
+    from batchforecast_models import ets as batchforecast_ets
 
     df = _dual_panel(length=24).loc[lambda d: d["unique_id"] == "A"].reset_index(drop=True)
     orig = batchforecast_ets.fit_and_forecast
@@ -415,10 +415,10 @@ def test_diagnostics_aicc_never_overrides_backtest_selection(monkeypatch):
     assert sel_on.summary["model"].item() == best_model
 
 
-@pytest.mark.skipif(not HAS_BOTH, reason="requires both batchforecast-ets and batchforecast-arima")
+@pytest.mark.skipif(not HAS_BOTH, reason="requires batchforecast-models")
 def test_dual_isolation_no_leaks_and_session_cache_reuse(monkeypatch):
-    import batchforecast_arima
-    import batchforecast_ets
+    from batchforecast_models import arima as batchforecast_arima
+    from batchforecast_models import ets as batchforecast_ets
 
     df = _dual_panel(length=32)
     y_a = df.loc[df["unique_id"] == "A", "y"].to_numpy()
@@ -512,9 +512,9 @@ def test_dual_isolation_no_leaks_and_session_cache_reuse(monkeypatch):
     _check_diag_values(r4.diagnostics, expected_rev[2:], "str")
 
 
-@pytest.mark.skipif(not HAS_BOTH, reason="requires both batchforecast-ets and batchforecast-arima")
+@pytest.mark.skipif(not HAS_BOTH, reason="requires batchforecast-models")
 def test_diagnostics_does_not_retain_fit_objects(monkeypatch):
-    import batchforecast_ets
+    from batchforecast_models import ets as batchforecast_ets
 
     refs: list[weakref.ReferenceType] = []
 
@@ -557,10 +557,10 @@ def test_diagnostics_does_not_retain_fit_objects(monkeypatch):
     assert len(re.diagnostics) == 2
 
 
-@pytest.mark.skipif(not HAS_BOTH, reason="requires both batchforecast-ets and batchforecast-arima")
+@pytest.mark.skipif(not HAS_BOTH, reason="requires batchforecast-models")
 def test_dual_int_ids_and_calendar_freq():
-    import batchforecast_arima
-    import batchforecast_ets
+    from batchforecast_models import arima as batchforecast_arima
+    from batchforecast_models import ets as batchforecast_ets
 
     dates = pd.date_range("2026-01-01", periods=24, freq="D")
     y = 20.0 + np.arange(24, dtype=np.float64) * 0.3 + np.array([1.0, -1.0] * 12)

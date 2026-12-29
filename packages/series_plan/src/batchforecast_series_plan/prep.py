@@ -120,15 +120,15 @@ _WEEKLY_WEEKDAYS: dict[str, int] = {
     "W-SAT": 5,
     "W-SUN": 6,
 }
-_CALENDAR_FREQS = frozenset(("h", "ME", *_WEEKLY_WEEKDAYS))
-_SUPPORTED_FREQS = ("D", "h", "ME", *_WEEKLY_WEEKDAYS)
+_CALENDAR_FREQS = frozenset(("h", "ME", "QE", *_WEEKLY_WEEKDAYS))
+_SUPPORTED_FREQS = ("D", "h", "ME", "QE", *_WEEKLY_WEEKDAYS)
 
 
 def validate_freq(freq: int | str) -> int | str:
     """Validate frequency option and normalize ``1`` / ``"1"`` to integer ``1``.
 
     Integer periods (``1`` or ``"1"``) are distinct from calendar dates.
-    Supported calendar frequencies are ``"D"``, ``"h"``, ``"ME"``, and
+    Supported calendar frequencies are ``"D"``, ``"h"``, ``"ME"``, ``"QE"``, and
     uppercase ``"W-MON"``..``"W-SUN"``.
     """
     if (_is_int_scalar(freq) and int(freq) == 1) or (isinstance(freq, str) and freq == "1"):
@@ -139,7 +139,7 @@ def validate_freq(freq: int | str) -> int | str:
                 return name
     raise SeriesPlanError(
         "invalid_option",
-        "unsupported freq; expected 1 or '1' (integer periods), 'D', 'h', 'ME', "
+        "unsupported freq; expected 1 or '1' (integer periods), 'D', 'h', 'ME', 'QE', "
         "or 'W-MON'..'W-SUN'. Note: integer periods are not calendar dates; use 'D' for daily dates.",
         context={"parameter": "freq"},
     )
@@ -178,7 +178,7 @@ def _normalize_int_times(times: Sequence[Any] | np.ndarray) -> np.ndarray:
                 if times.dtype.kind == "M":
                     raise _invalid_times(
                         f"freq=1 (integer periods) got datetime64 dtype {times.dtype}; "
-                        "use a calendar freq such as 'D', 'h', 'ME', or 'W-MON'..'W-SUN'"
+                        "use a calendar freq such as 'D', 'h', 'ME', 'QE', or 'W-MON'..'W-SUN'"
                     )
                 raise _invalid_times(
                     f"freq=1 (integer periods) requires integer times, got dtype {times.dtype}"
@@ -205,7 +205,7 @@ def _normalize_int_times(times: Sequence[Any] | np.ndarray) -> np.ndarray:
             if isinstance(val, (date, np.datetime64)):
                 raise _invalid_times(
                     f"freq=1 (integer periods) requires integer times; got {kind} at position {pos}. "
-                    "Use a calendar freq such as 'D', 'h', 'ME', or 'W-MON'..'W-SUN'.",
+                    "Use a calendar freq such as 'D', 'h', 'ME', 'QE', or 'W-MON'..'W-SUN'.",
                     position=pos,
                 )
             raise _invalid_times(
@@ -312,6 +312,12 @@ def _validate_calendar(arr: np.ndarray, freq: str, *, field: str) -> None:
         # Avoid casting out-of-calendar days, including NaT.
         bounded = np.where(valid, days, 0)
         valid &= _month_end_days(_months(bounded)) == bounded
+    elif freq == "QE":
+        valid &= ticks % per_day == 0
+        # Avoid casting out-of-calendar days, including NaT.
+        bounded = np.where(valid, days, 0)
+        months = _months(bounded)
+        valid &= (months % 3 == 2) & (_month_end_days(months) == bounded)
     else:
         valid &= ticks % per_day == 0
         # 1970-01-01 (day 0) is Thursday (weekday 3 in Monday=0..Sunday=6).
@@ -323,6 +329,8 @@ def _validate_calendar(arr: np.ndarray, freq: str, *, field: str) -> None:
             anchor = "whole hour"
         elif freq == "ME":
             anchor = "month-end midnight"
+        elif freq == "QE":
+            anchor = "quarter-end midnight"
         else:
             anchor = f"{freq} midnight"
         location = f" at position {pos}" if field == "times" else ""
@@ -402,6 +410,11 @@ def _check_regular_times(entity_id: Any, sorted_times: np.ndarray, freq: int | s
         days = sorted_times[:-1].astype(np.int64) // per_day
         ticks = _month_end_days(_months(days) + 1) * per_day
         expected = ticks.astype(sorted_times.dtype)
+    elif freq == "QE":
+        per_day = _DAY_SUBUNITS[np.datetime_data(sorted_times.dtype)[0]]
+        days = sorted_times[:-1].astype(np.int64) // per_day
+        ticks = _month_end_days(_months(days) + 3) * per_day
+        expected = ticks.astype(sorted_times.dtype)
     elif freq in _WEEKLY_WEEKDAYS:
         per_day = _DAY_SUBUNITS[np.datetime_data(sorted_times.dtype)[0]]
         ticks = sorted_times[:-1].astype(np.int64) + 7 * per_day
@@ -479,7 +492,7 @@ def validate_last_time(last_time: Any, *, freq: int | str) -> int | np.datetime6
             if isinstance(last_time, (date, np.datetime64)):
                 raise _invalid_times(
                     f"freq=1 (integer periods) requires integer last_time, got {type(last_time).__name__}; "
-                    "use a calendar freq such as 'D', 'h', 'ME', or 'W-MON'..'W-SUN'",
+                    "use a calendar freq such as 'D', 'h', 'ME', 'QE', or 'W-MON'..'W-SUN'",
                     field="last_time",
                 )
             raise _invalid_times(
@@ -548,6 +561,15 @@ def _calendar_future(base: np.datetime64, freq: str, horizon: int) -> np.ndarray
         if last_day * per_day > _INT64_MAX:
             raise _calendar_overflow(base)
         ticks = _month_end_days(np.arange(start, start + horizon, dtype=np.int64)) * per_day
+    elif freq == "QE":
+        start = int(_months(np.array(tick // per_day))) + 3
+        last_month = start + (horizon - 1) * 3
+        if last_month >= _MONTH_LIMIT:
+            raise _calendar_overflow(base)
+        last_day = int(_month_end_days(np.array(last_month)))
+        if last_day * per_day > _INT64_MAX:
+            raise _calendar_overflow(base)
+        ticks = _month_end_days(start + np.arange(horizon, dtype=np.int64) * 3) * per_day
     else:
         # Compute in day units first so spans >292y in ns do not overflow horizon*7*per_day.
         days = tick // per_day

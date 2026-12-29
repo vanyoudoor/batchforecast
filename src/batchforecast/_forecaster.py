@@ -17,21 +17,14 @@ from batchforecast_series_plan import SeriesPlanError, validate_freq
 
 from . import _core as core
 from ._batch import EntityFailure, _BatchResult, _computation_reason, _run_batch
+from ._combine import Combination, _combine_selection
 from ._csv import read_csv_table
 from ._input import InvalidDataError, _RosterMismatch
-from ._session import _SessionEngine
+from ._session import _UNSET, _PatchConflict, _SessionEngine, _SessionNotReady
 
 _IDs = Sequence[str | int] | np.ndarray | pd.Index | pd.Series
 _Data = str | os.PathLike[str] | pd.DataFrame
 _DEFAULT_WINDOWS = 4
-
-
-class _UnsetType:
-    def __repr__(self) -> str:
-        return "<default>"
-
-
-_UNSET: Any = _UnsetType()
 
 
 def _resolve_step(h: int, step: Any, backtest_h: int | None = None) -> int:
@@ -70,7 +63,8 @@ def _boundary():
     try:
         yield
     except (_RosterMismatch, core._InvalidOption, InvalidDataError, SeriesPlanError, core._CutoffMismatch,
-            core._InsufficientHistory, core._NegativeObservation, core._ComputationFailed) as exc:
+            core._InsufficientHistory, core._NegativeObservation, core._ComputationFailed,
+            _PatchConflict, _SessionNotReady) as exc:
         if isinstance(exc, core._ComputationFailed):
             # The strict core chains even unexpected model errors. Apply the
             # same cause filter as isolation, not a blanket RuntimeError catch.
@@ -81,6 +75,7 @@ def _boundary():
                 "invalid_option": "options", "invalid_data": "input", "roster_mismatch": "roster",
                 "cutoff_mismatch": "cutoff", "time_overflow": "future",
                 "negative_observation": "history", "insufficient_history": "history",
+                "patch_conflict": "patch", "session_not_ready": "session",
             }.get(exc.code, "timeline")
         raise ForecastError(exc.code, stage, exc.context.copy(), str(exc)) from exc
 
@@ -306,23 +301,34 @@ class Evaluation:
 
 @dataclass(frozen=True, slots=True)
 class CacheReport:
-    """Read-only per-entity cache outcome for one ``Forecaster.session().update()`` call.
+    """Read-only cache outcome for one session ``update()`` or ``patch()`` call.
 
-    - ``reused``: succeeded entities served from the previous snapshot (no model calls).
-    - ``recomputed``: succeeded entities computed in this update (new or changed).
+    - ``reused``: succeeded entities served wholly from the previous snapshot
+      (no model calls; excluded from ``reused_windows``).
+    - ``recomputed``: succeeded entities evaluated in this call (new, changed,
+      or window-reused).
     - ``evicted``: entities that succeeded in the previous snapshot but did not
-      succeed in this update (absent or failed). A succeeded entity that was
+      succeed in this call (absent or failed). A succeeded entity that was
       recomputed appears in ``recomputed``, not in ``evicted``.
+    - ``reused_windows``: number of overlapping backtest windows served from the
+      previous snapshot for succeeded entities in ``recomputed``. Counted per
+      entity-window (NOT multiplied by model count). Whole-entity hits in
+      ``reused`` and failed entities in ``Selection.failures`` are excluded.
+      For single-step point-only appends, each model skips ``reused_windows``
+      backtest origin calls and executes
+      ``len(recomputed) * (windows + 1) - reused_windows`` origin calls across
+      succeeded entities.
 
-    All three fields are immutable tuples sorted by entity ID ascending. Failed
-    entities appear in ``Selection.failures`` (a failed entity may still have
-    attempted fitting before failing). The report retains no reference to the
-    session or result objects.
+    The three entity fields are immutable tuples sorted by entity ID ascending.
+    Failed entities appear in ``Selection.failures`` (a failed entity may still
+    have attempted fitting before failing). The report retains no reference to
+    the session or result objects.
     """
 
     reused: tuple[str | int, ...]
     recomputed: tuple[str | int, ...]
     evicted: tuple[str | int, ...]
+    reused_windows: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -617,6 +623,52 @@ class Selection(Evaluation):
                 raise core._InvalidOption("backtest_h", "window_total requires backtest_h == h")
             return _reselect(state, score_unit=unit, metric=eff_metric)
 
+    def combine(self) -> Combination:
+        """Compute an explicit equal-weight point forecast combination without refitting.
+
+        Averages all named candidates equally (one vote per candidate name,
+        including distinct aliases of the same model) independently at each
+        ``(unique_id, cutoff, ds)`` backtest point and each ``(unique_id, ds)``
+        future point using the read-only snapshot captured when this
+        ``Selection`` was created. Uses ``self.score_unit`` and ``self.metric``;
+        call ``selection.reselect(...).combine()`` to switch scoring options.
+
+        Returns
+        -------
+        Combination
+            Detached point-only combination with ``forecast``, ``history``,
+            ``scores``, ``summary``, ``model_names``, scoring metadata,
+            ``status``, independent ``failures``, and originating
+            ``cache_report``. Contains no intervals, calibration metadata,
+            diagnostics, winner flag, or fake candidate name.
+
+        Raises
+        ------
+        ForecastError
+            Invalid scoring options on the source object, ``window_total`` with
+            ``backtest_h != h``, non-finite inputs, or total/scoring overflow.
+        RuntimeError
+            Called on a ``Selection`` not created by ``Forecaster.select``
+            or ``Forecaster.session().update`` / ``patch``.
+        """
+        state = getattr(self, "_reselect_state", None)
+        if state is None:
+            raise RuntimeError(
+                "combine is only available on Selection objects returned by "
+                "Forecaster.select or Forecaster.session().update"
+            )
+        with _boundary():
+            unit = _score_unit(self.score_unit)
+            eff_metric = core._validate_metric(self.metric)
+            if unit == "window_total" and state.horizon != state.backtest_h:
+                raise core._InvalidOption("backtest_h", "window_total requires backtest_h == h")
+            return _combine_selection(
+                state,
+                score_unit=unit,
+                metric=eff_metric,
+                failures=_copy_failures(state.failures),
+            )
+
     def __repr__(self) -> str:
         count = self.scores["unique_id"].nunique()
         bad = len(self.failures)
@@ -678,7 +730,7 @@ class Forecaster:
         ``{'m1': Naive(), 'm2': Naive()}``). Tuple lists, classes, and
         non-built-in objects are rejected. Exact score ties favor earlier
         entries.
-    freq : 1, "1", or {"D", "h", "ME", "W-MON".."W-SUN"}
+    freq : 1, "1", or {"D", "h", "ME", "QE", "W-MON".."W-SUN"}
         Integer periods (1 or "1", normalized to 1) or timezone-naive calendar
         dates. Integer periods are not calendar dates; use "D" for daily CSV
         dates.
@@ -950,7 +1002,7 @@ class Forecaster:
 
 
 def _selection_view(
-    df: pd.DataFrame,
+    df: pd.DataFrame | None,
     options: core._SelectionOptions,
     batch: _BatchResult,
     cache_report: CacheReport | None = None,
@@ -958,6 +1010,7 @@ def _selection_view(
     r = batch.success
     status = "partial" if batch.failures else "ok"
     if r is None:
+        assert df is not None
         status = "failed"
         r = _empty_result(
             df, options.freq, options.metric, options.levels,
@@ -1008,13 +1061,29 @@ class _ForecastSession:
     def __reduce__(self):
         raise TypeError("selection sessions cannot be serialized or copied")
 
-    def update(self, data: _Data) -> Selection:
+    def update(
+        self,
+        data: _Data,
+        *,
+        expected_ids: _IDs | None = _UNSET,
+        expected_cutoff: int | pd.Timestamp | None = _UNSET,
+    ) -> Selection:
         """Replace the full snapshot, including when all entities fail.
 
         Parameters
         ----------
         data : str, pathlib.Path, or pandas.DataFrame
             Complete table or local UTF-8 CSV file path, not a patch.
+        expected_ids : ordered sequence of str or int, optional
+            Per-call roster guard checked against the full batch. Omit to
+            inherit the session's fixed guard. Explicit ``None`` or a
+            conflicting ID set cannot bypass a fixed guard. Does not persist
+            to subsequent calls.
+        expected_cutoff : int or timezone-naive pandas.Timestamp, optional
+            Per-call cutoff guard checked against every entity in the batch
+            (including unchanged cache hits). Omit to inherit the session's
+            fixed guard. Explicit ``None`` or a conflicting value cannot bypass
+            a fixed guard. Does not persist to subsequent calls.
 
         Returns
         -------
@@ -1024,15 +1093,96 @@ class _ForecastSession:
         Raises
         ------
         ForecastError
-            Global rejection (leaves previous session state untouched).
+            Global rejection (including ``roster_mismatch`` and invalid or
+            conflicting guard options; leaves previous session state untouched).
         RuntimeError
             Process or implementation changed. Start a new session.
         """
         with _boundary():
-            frame = _load_data(data, freq=self._engine._options.freq)
+            turn_options = self._engine._resolve_guards(expected_ids, expected_cutoff)
+            frame = _load_data(data, freq=turn_options.freq)
             return self._engine._update_view(
                 frame,
                 lambda batch, report: _selection_view(
-                    frame, self._engine._options, batch, CacheReport(*report),
+                    frame, turn_options, batch, CacheReport(*report),
                 ),
+                turn_options=turn_options,
+            )
+
+    def patch(
+        self,
+        *,
+        append: _Data | None = None,
+        correct: _Data | None = None,
+        add: _Data | None = None,
+        remove: _IDs | None = None,
+        expected_ids: _IDs | None = _UNSET,
+        expected_cutoff: int | pd.Timestamp | None = _UNSET,
+    ) -> Selection:
+        """Apply an atomic incremental transaction on top of the last healthy snapshot.
+
+        Parameters
+        ----------
+        append : str, pathlib.Path, or pandas.DataFrame, optional
+            Three-column table containing only a contiguous new tail strictly after
+            each existing entity's current last observation.
+        correct : str, pathlib.Path, or pandas.DataFrame, optional
+            Three-column table explicitly overwriting existing ``(unique_id, ds)``
+            keys in the current snapshot (no optimistic version or stale-write
+            check is performed). May target the same entity as ``append``.
+        add : str, pathlib.Path, or pandas.DataFrame, optional
+            Three-column table containing complete contiguous histories for new
+            entities not in the current snapshot.
+        remove : sequence of str or int, optional
+            Non-empty 1D sequence of unique existing entity IDs to remove. Cannot
+            remove all entities.
+        expected_ids : ordered sequence of str or int, optional
+            Per-call roster guard checked against the full merged snapshot. Omit
+            to inherit the session's fixed guard. Explicit ``None`` or a
+            conflicting ID set cannot bypass a fixed guard. Does not persist
+            to subsequent calls.
+        expected_cutoff : int or timezone-naive pandas.Timestamp, optional
+            Per-call cutoff guard checked against every entity in the merged
+            snapshot (including unmodified and cache-hit entities). Omit to
+            inherit the session's fixed guard. Explicit ``None`` or a
+            conflicting value cannot bypass a fixed guard. Does not persist
+            to subsequent calls.
+
+        At least one operation must be provided. Entities omitted from the patch
+        are preserved and reused unchanged. All validation and entity checks run
+        atomically: any failure rejects the entire transaction and leaves the
+        previous snapshot intact for subsequent ``patch()`` or ``update()`` calls.
+
+        Returns
+        -------
+        Selection
+            Full selection across all entities in the merged snapshot (``status="ok"``
+            and ``failures=()``), with ``cache_report`` reflecting reused,
+            recomputed, and evicted entities.
+
+        Raises
+        ------
+        ForecastError
+            Session is uninitialized or follows a ``partial``/``failed`` update
+            (``session_not_ready``), invalid options or data (``invalid_option``,
+            ``invalid_data``), key/entity conflicts (``patch_conflict``), timeline
+            issues (``duplicate_time``, ``missing_time``, ``time_overflow``),
+            fixed or per-call guard violations (``roster_mismatch``,
+            ``cutoff_mismatch``), history/model failures (``insufficient_history``,
+            ``negative_observation``, ``computation_failed``), or CSV errors.
+        RuntimeError
+            Process or implementation changed. Start a new session.
+        """
+        with _boundary():
+            return self._engine._patch_view(
+                append=append,
+                correct=correct,
+                add=add,
+                remove=remove,
+                load_table=lambda raw: _load_data(raw, freq=self._engine._options.freq),
+                build=lambda batch, report: _selection_view(
+                    None, self._engine._options, batch, CacheReport(*report),
+                ),
+                expected_ids=expected_ids,
+                expected_cutoff=expected_cutoff,
             )

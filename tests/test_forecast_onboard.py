@@ -110,6 +110,7 @@ assert "ts_arima" not in sys.modules
 assert "ts_ets" not in sys.modules
 assert "batchforecast_arima" not in sys.modules
 assert "batchforecast_ets" not in sys.modules
+assert "batchforecast_models" not in sys.modules
 assert list(fc.models) == ["Naive", "SeasonalNaive", "WindowAverage"]
 """)
     assert proc.returncode == 0, proc.stderr
@@ -131,7 +132,7 @@ assert list(fc.models) == ["Naive", "SeasonalNaive", "WindowAverage"]
     with pytest.raises(ForecastError) as info:
         Forecaster(models=[other_arima()], freq=1)
     assert info.value.code == "invalid_option"
-    assert "installed batchforecast-arima package" in str(info.value)
+    assert "installed batchforecast-models package" in str(info.value)
 
     with pytest.raises(ForecastError) as info:
         Forecaster(models=[fake_ets.AutoETS()], freq=1)
@@ -141,7 +142,7 @@ assert list(fc.models) == ["Naive", "SeasonalNaive", "WindowAverage"]
     with pytest.raises(ForecastError) as info:
         Forecaster(models=[other_ets()], freq=1)
     assert info.value.code == "invalid_option"
-    assert "installed batchforecast-ets package" in str(info.value)
+    assert "installed batchforecast-models package" in str(info.value)
 
 
 def test_bare_model_list_rejections_and_messages():

@@ -17,6 +17,7 @@ from batchforecast.models import Naive, SeasonalNaive
 from batchforecast.pro import (
     CacheReport,
     CalibrationMeta,
+    Combination,
     EntityFailure,
     Evaluation,
     ForecastError,
@@ -27,8 +28,9 @@ from batchforecast.pro import (
     friendly_errors,
 )
 
-HAS_ETS = find_spec("batchforecast_ets") is not None
-HAS_ARIMA = find_spec("batchforecast_arima") is not None
+HAS_MODELS = find_spec("batchforecast_models") is not None
+HAS_ETS = HAS_MODELS
+HAS_ARIMA = HAS_MODELS
 HAS_BOTH = HAS_ETS and HAS_ARIMA
 
 
@@ -79,6 +81,7 @@ def test_top_level_and_pro_exports_and_removed_legacy_api():
         "TSB",
         "AutoETS",
         "AutoARIMA",
+        "AutoTheta",
         "sales",
     ):
         assert not hasattr(bf, old), f"legacy attribute {old!r} leaked on batchforecast"
@@ -120,8 +123,10 @@ def test_top_level_and_pro_exports_and_removed_legacy_api():
             assert not hasattr(obj, banned), f"{type(obj).__name__} leaked {banned!r}"
 
     # pro exports expected symbols.
-    for sym in (CacheReport, CalibrationMeta, EntityFailure, Evaluation, ForecastError, Forecaster, LevelRank, Prediction, Selection, friendly_errors):
+    for sym in (CacheReport, CalibrationMeta, Combination, EntityFailure, Evaluation, ForecastError, Forecaster, LevelRank, Prediction, Selection, friendly_errors):
         assert sym is not None
+    assert "Combination" not in bf.__all__
+    assert not hasattr(bf, "Combination")
 
 
 def test_fast_mode_never_probes_optional_packages(tmp_path):
@@ -131,15 +136,17 @@ def test_fast_mode_never_probes_optional_packages(tmp_path):
 import sys
 class Guard:
     def find_spec(self, fullname, path=None, target=None):
-        if fullname in ("batchforecast_ets", "batchforecast_arima"):
+        if fullname == "batchforecast_models" or fullname.startswith("batchforecast_models."):
             raise AssertionError("Optional package probed: " + fullname)
 sys.meta_path.insert(0, Guard())
 import batchforecast as bf
 out = bf.forecast({str(csv_path)!r}, h=7, levels=[90])
 assert list(out.columns) == ["unique_id", "ds", "forecast", "lower_90", "upper_90", "model"]
 assert len(out) == 21
-assert "batchforecast_ets" not in sys.modules
-assert "batchforecast_arima" not in sys.modules
+assert "batchforecast_models" not in sys.modules
+assert "batchforecast_models.ets" not in sys.modules
+assert "batchforecast_models.arima" not in sys.modules
+assert "batchforecast_models.theta" not in sys.modules
 """
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"
@@ -234,16 +241,8 @@ def test_accurate_mode_dependency_matrix():
         with pytest.raises(ImportError) as err:
             bf.forecast(sales, h=7, freq="D", mode="accurate")
         msg = str(err.value)
-        if not HAS_ETS:
-            assert "batchforecast-ets" in msg
-        if not HAS_ARIMA:
-            assert "batchforecast-arima" in msg
-        if not HAS_ETS and not HAS_ARIMA:
-            assert "batchforecast[ets,arima]" in msg
-        elif not HAS_ETS:
-            assert "batchforecast[ets]" in msg
-        else:
-            assert "batchforecast[arima]" in msg
+        assert "batchforecast-models" in msg
+        assert "batchforecast[models]" in msg
 
 
 def test_calibration_does_not_hide_unrelated_value_errors(monkeypatch):

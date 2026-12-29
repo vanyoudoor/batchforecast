@@ -30,11 +30,14 @@ class InvalidDataError(ValueError):
         *,
         field: str,
         position: int | None = None,
+        operation: str | None = None,
     ) -> None:
         super().__init__(message)
         context: dict[str, Any] = {"field": field}
         if position is not None:
             context["position"] = position
+        if operation is not None:
+            context["operation"] = operation
         self.code = "invalid_data"
         self.context = context
 
@@ -340,7 +343,7 @@ def _validate_ds_column(series: pd.Series, freq: int | str) -> np.ndarray:
             raise InvalidDataError(
                 f"freq=1 is for integer periods, got string ds column ({dtype}); "
                 "if ds contains dates, parse with pd.to_datetime (or pass a CSV file path directly) "
-                "and use a calendar freq (e.g. freq='D', 'h', 'ME', or 'W-MON'..'W-SUN')",
+                "and use a calendar freq (e.g. freq='D', 'h', 'ME', 'QE', or 'W-MON'..'W-SUN')",
                 field="ds",
             )
         if dtype == object:
@@ -359,20 +362,20 @@ def _validate_ds_column(series: pd.Series, freq: int | str) -> np.ndarray:
         if isinstance(dtype, pd.DatetimeTZDtype):
             raise InvalidDataError(
                 f"freq=1 is for integer periods, got timezone-aware datetime column ({dtype}); "
-                "remove timezone explicitly and use a calendar freq such as 'D', 'h', 'ME', or 'W-MON'..'W-SUN'",
+                "remove timezone explicitly and use a calendar freq such as 'D', 'h', 'ME', 'QE', or 'W-MON'..'W-SUN'",
                 field="ds",
             )
         if pd.api.types.is_datetime64_dtype(dtype):
             raise InvalidDataError(
                 f"freq=1 is for integer periods, got datetime column ({dtype}); "
-                "for daily dates use freq='D' (or 'h', 'ME', 'W-MON'..'W-SUN')",
+                "for daily dates use freq='D' (or 'h', 'ME', 'QE', 'W-MON'..'W-SUN')",
                 field="ds",
             )
         if pd.api.types.is_string_dtype(dtype):
             raise InvalidDataError(
                 f"freq=1 is for integer periods, got string ds column ({dtype}); "
                 "if ds contains dates, parse with pd.to_datetime (or pass a CSV file path directly) "
-                "and use a calendar freq (e.g. freq='D', 'h', 'ME', or 'W-MON'..'W-SUN')",
+                "and use a calendar freq (e.g. freq='D', 'h', 'ME', 'QE', or 'W-MON'..'W-SUN')",
                 field="ds",
             )
 
@@ -474,6 +477,6 @@ def _prepare_columns(
             elif isinstance(val, (date, np.datetime64)):
                 message = (
                     f"ds: freq=1 is for integer periods; got {type(val).__name__} at position {pos}. "
-                    "Use a calendar freq such as 'D', 'h', 'ME', or 'W-MON'..'W-SUN'"
+                    "Use a calendar freq such as 'D', 'h', 'ME', 'QE', or 'W-MON'..'W-SUN'"
                 )
         raise InvalidDataError(message, field="ds", position=pos) from exc
