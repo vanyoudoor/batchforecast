@@ -14,18 +14,18 @@ import urllib.request
 
 REPO = "vanyoudoor/batchforecast"
 OWNER_ID = 90190491
-VERSION = "0.5.1"
-PREVIOUS = "0.5.0"
+VERSION = "0.6.0"
+PREVIOUS = "0.5.1"
 TAG = "v" + VERSION
-COMMIT = "152b1d9057b28d8a7b1eb1620fc06aac3e224ef6"
-RELEASE_ID = 501408092
+COMMIT = "d31fc5ccbc93db0aa5723004b62d3526b261c84d"
+RELEASE_ID = 501664982
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / ".github/releases" / (VERSION + ".sha256")
-DIGEST = "8a34c27dd9305966d438341ae7218a6fccb06b5414cde7607f5497cb83de276a"
+DIGEST = "3d824dd73db16c9d87530eaf87a7cba9c9fccd807453ef91e879efd43d066ba1"
 BATCHES = {
     "foundations": ("series-plan", "baselines"),
     "metrics": ("calibration", "eval"),
-    "native": ("ets", "arima"),
+    "native": ("models",),
     "main": ("main",),
 }
 ALL = sum(BATCHES.values(), ())
@@ -46,12 +46,12 @@ def files():
     data = MANIFEST.read_bytes()
     require(hashlib.sha256(data).hexdigest() == DIGEST, "Unapproved manifest")
     hashes = {n: h for h, n in map(str.split, data.decode().splitlines())}
-    require(len(hashes) == 18, "Unexpected release file count")
+    require(len(hashes) == 14, "Unexpected release file count")
     result = {}
     for key in ALL:
         prefix = name(key).replace("-", "_") + "-" + VERSION
         tags = (["cp{0}-cp{0}-manylinux_2_34_x86_64".format(v) for v in (312, 313, 314)]
-                if key in ("arima", "ets") else ["py3-none-any"])
+                if key == "models" else ["py3-none-any"])
         expected = [prefix + ".tar.gz", *(prefix + "-" + t + ".whl" for t in tags)]
         result[key] = {n: hashes.pop(n) for n in expected}
     require(not hashes, "Unexpected release files")
@@ -122,8 +122,14 @@ def pypi(key):
 
 def exists(key, expected):
     project = pypi(key)
-    require(project is not None and PREVIOUS in project["releases"],
-            f"{name(key)}: expected existing PyPI project with {PREVIOUS}; review manually")
+    if key == "models":
+        if project is None:
+            return False  # First publication using the pending trusted publisher.
+        require(set(project["releases"]) == {VERSION},
+                "Unexpected existing batchforecast-models project; review manually")
+    else:
+        require(project is not None and PREVIOUS in project["releases"],
+                f"{name(key)}: expected existing PyPI project with {PREVIOUS}; review manually")
     if VERSION not in project["releases"]:
         return False
     entries = project["releases"][VERSION]

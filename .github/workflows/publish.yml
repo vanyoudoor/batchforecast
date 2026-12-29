@@ -1,5 +1,5 @@
 name: Publish reviewed distributions
-run-name: BatchForecast 0.5.1 / ${{ inputs.batch }} / ${{ inputs.mode }}
+run-name: BatchForecast 0.6.0 / ${{ inputs.batch }} / ${{ inputs.mode }}
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ on:
         default: dry-run
         options: [dry-run, publish]
       confirmation:
-        description: For live uploads only, enter PUBLISH 0.5.1
+        description: For live uploads only, enter PUBLISH 0.6.0
         type: string
         required: false
 
@@ -50,7 +50,7 @@ jobs:
           [[ "$GITHUB_REPOSITORY" == vanyoudoor/batchforecast && "$GITHUB_REF" == refs/heads/main ]]
           [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
           if [[ "$MODE" != dry-run ]]; then
-            [[ "$MODE" == publish && "$CONFIRMATION" == 'PUBLISH 0.5.1' ]]
+            [[ "$MODE" == publish && "$CONFIRMATION" == 'PUBLISH 0.6.0' ]]
             [[ "$GITHUB_ACTOR" == vanyoudoor && "$GITHUB_TRIGGERING_ACTOR" == vanyoudoor ]]
             [[ "$PUBLIC_REPO" == true && "$GITHUB_REF_PROTECTED" == true ]]
             [[ "$APPROVED_SHA" == "$GITHUB_SHA" ]]
@@ -60,7 +60,7 @@ jobs:
           persist-credentials: false
       - name: Test release gates offline
         run: python3 -IB -m unittest discover -s .github/scripts -p test_publish.py -b
-      - name: Verify tag, all 18 files, metadata and PyPI state
+      - name: Verify tag, all 14 files, metadata and PyPI state
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
@@ -133,7 +133,7 @@ jobs:
           sparse-checkout: |
             .github/scripts
             .github/releases
-      - name: Verify all six published dependencies and stage the main package
+      - name: Verify all five published dependencies and stage the main package
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -I .github/scripts/publish.py stage main

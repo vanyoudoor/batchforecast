@@ -1,4 +1,4 @@
-"""Offline regression tests for the 0.5.1 release gates."""
+"""Offline regression tests for the 0.6.0 release gates."""
 
 from pathlib import Path
 import tempfile
@@ -10,6 +10,8 @@ import publish as p
 
 def project(key, *, include_current=True):
     releases = {p.PREVIOUS: [{"filename": "prev", "digests": {"sha256": "1" * 64}, "yanked": False}]}
+    if key == "models":
+        releases = {}
     if include_current:
         releases[p.VERSION] = [
             {"filename": filename, "digests": {"sha256": digest}, "yanked": False}
@@ -20,8 +22,8 @@ def project(key, *, include_current=True):
 
 class ReleaseTests(unittest.TestCase):
     def test_batches(self):
-        self.assertEqual(p.ALL, ("series-plan", "baselines", "calibration", "eval", "ets", "arima", "main"))
-        self.assertEqual([len(v) for v in p.files().values()], [2, 2, 2, 2, 4, 4, 2])
+        self.assertEqual(p.ALL, ("series-plan", "baselines", "calibration", "eval", "models", "main"))
+        self.assertEqual([len(v) for v in p.files().values()], [2, 2, 2, 2, 4, 2])
 
     def test_conflicts(self):
         expected = p.files()["main"]
@@ -44,6 +46,20 @@ class ReleaseTests(unittest.TestCase):
                 response["releases"].pop(p.PREVIOUS)
             with patch.object(p, "pypi", return_value=response), self.assertRaises(RuntimeError):
                 p.exists("main", expected)
+
+    def test_models_first_publication(self):
+        expected = p.files()["models"]
+        with patch.object(p, "pypi", return_value=None):
+            self.assertFalse(p.exists("models", expected))
+        with patch.object(p, "pypi", return_value=project("models")):
+            self.assertTrue(p.exists("models", expected))
+        for data in [project("main"), project("models", include_current=False)]:
+            with patch.object(p, "pypi", return_value=data), self.assertRaises(RuntimeError):
+                p.exists("models", expected)
+        data = project("models")
+        data["releases"][p.VERSION].pop()
+        with patch.object(p, "pypi", return_value=data), self.assertRaises(RuntimeError):
+            p.exists("models", expected)
 
     def test_changed_tag(self):
         with patch.object(p, "api", return_value={"object": {"sha": "moved"}}), self.assertRaises(RuntimeError):

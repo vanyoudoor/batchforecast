@@ -1,7 +1,5 @@
 # Release checklist for maintainers
 
-> **Historical workflow note:** The `0.5.1` manifest (`.github/releases/0.5.1.sha256`), `.github/scripts/check_release.py`, `.github/scripts/publish.py`, and `.github/workflows/publish.yml` are locked strictly to the historical `v0.5.1` tag and its already-published seven-package release files. Do **not** modify or run them for the current six-package development tree (`batchforecast-models`); any future release must be separately authorized, version-bumped, and reconfigured for six distributions.
-
 These checks do not publish anything. Do not use a compatibility runner's
 raw binary as a release wheel.
 
@@ -47,14 +45,14 @@ raw binary as a release wheel.
    If reducing scope, prepare and review a separate candidate rather than
    dropping files from this one: update extras, documentation and checks.
 
-## Manual workflow for 0.5.1
+## Manual workflow for 0.6.0
 
 Use **Publish reviewed distributions** (`.github/workflows/publish.yml`)
 on `main`. Neither a push, a tag nor a GitHub Release triggers it. The
 default `dry-run` validates the existing Release and checks PyPI without
 an environment, OIDC permission or upload. It does not test authentication.
 
-The trusted input is the reviewed manifest `.github/releases/0.5.1.sha256`,
+The trusted input is the reviewed manifest `.github/releases/0.6.0.sha256`,
 not the checksum file downloaded with the assets. The workflow pins the
 tag commit, release ID, manifest digest and exact filenames. It does not
 build or install any packages. A new version needs a new review and pins.
@@ -72,14 +70,13 @@ existing pending entry for the main project between batches.
 | foundations | batchforecast-baselines | pypi-baselines |
 | metrics | batchforecast-calibration | pypi-calibration |
 | metrics | batchforecast-eval | pypi-eval |
-| native | batchforecast-ets | pypi-ets |
-| native | batchforecast-arima | pypi-arima |
+| native | batchforecast-models | pypi-models |
 | main | batchforecast | pypi-main |
 
 Run the batches in order, verifying each before configuring the next.
 Use `all` for live publication only when every publisher is registered.
 The main package is staged only after PyPI reports the exact approved
-files and digests for all six standalone projects.
+files and digests for all five standalone projects.
 
 ### Live gates
 
@@ -93,7 +90,7 @@ files and digests for all six standalone projects.
    variable `PYPI_APPROVED_SHA` to the exact full reviewed `main` SHA only
    for the authorized release window. No PyPI token is needed.
 3. As the owner, dispatch `publish` on `main` with the intended batch and
-   the exact confirmation `PUBLISH 0.5.1`. Review each environment request.
+   the exact confirmation `PUBLISH 0.6.0`. Review each environment request.
    The workflow checks the selected files again just before upload.
 4. Clear the variable immediately after the window, even on failure.
    Verify the index-only installation separately. A matching complete
